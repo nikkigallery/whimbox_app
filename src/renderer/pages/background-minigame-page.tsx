@@ -112,6 +112,7 @@ export function BackgroundMinigamePage({
   const [endingAction, setEndingAction] = useState<string>('none')
   const [inGameAction, setInGameAction] = useState<string>('none')
   const [dryRun, setDryRun] = useState(false)
+  const [cursorGuard, setCursorGuard] = useState(true)
   const [allowShutdown, setAllowShutdown] = useState(false)
 
   const backendReady = rpcState === 'open' && Boolean(sessionId)
@@ -215,6 +216,7 @@ export function BackgroundMinigamePage({
           ending_action: endingAction,
           in_game_action: inGameAction,
           dry_run: dryRun,
+          cursor_guard: cursorGuard,
           allow_shutdown: endingAction === 'shutdown' && allowShutdown,
         },
       })
@@ -241,6 +243,7 @@ export function BackgroundMinigamePage({
         tool_id: 'nikki.shuttle_adventure_calibrate',
         input: {
           calibration_rounds: 8,
+          cursor_guard: cursorGuard,
         },
       })
       if (typeof result?.task_id === 'string') setTaskId(result.task_id)
@@ -447,6 +450,14 @@ export function BackgroundMinigamePage({
                 disabled={running}
               />
               空跑模式：只记录转场时间线，不发送任何按键（首次调试建议开启）
+            </label>
+            <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 sm:col-span-2">
+              <Checkbox
+                checked={cursorGuard}
+                onCheckedChange={checked => setCursorGuard(checked === true)}
+                disabled={running}
+              />
+              转场时回正鼠标位置：小游戏每轮结束会把光标拽到窗口中心，开启后几毫秒内拉回原位
             </label>
           </div>
         </section>
