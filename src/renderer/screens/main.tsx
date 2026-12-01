@@ -1,4 +1,5 @@
 ﻿import {
+  Bot,
   ChevronDown,
   CircleDot,
   Gift,
@@ -24,6 +25,7 @@ import {
   type TaskProgressState,
 } from 'renderer/components/global-progress-modal'
 import { NotificationDrawer } from 'renderer/components/notification-drawer'
+import { GameInstanceBinder } from 'renderer/components/game-instance-binder'
 import { SettingsDialog } from 'renderer/components/settings-dialog'
 import {
   Sidebar,
@@ -49,6 +51,7 @@ import { AutoMusicPage } from '../pages/auto-music-page'
 import { CustomFlowPage } from '../pages/custom-flow-page'
 import { ScriptSubscribePage } from '../pages/script-subscribe-page'
 import { ToolboxPage } from '../pages/toolbox-page'
+import { BackgroundMinigamePage } from '../pages/background-minigame-page'
 import { IpcRpcClient } from 'renderer/lib/ipc-rpc'
 import { apiClient } from 'renderer/lib/api-client'
 import { type ConversationSendPayload, useHomeConversation } from 'renderer/hooks/use-home-conversation'
@@ -102,6 +105,7 @@ const navItems: NavItem[] = [
     ],
   },
   { id: 'script-subscribe', label: '订阅脚本', icon: Rss },
+  { id: 'background-minigame', label: '后台挂机', icon: Bot },
   { id: 'toolbox', label: '工具箱', icon: Wrench },
 ]
 
@@ -509,6 +513,14 @@ export function MainScreen() {
         return <AutoMacroPage rpcClient={rpcClient} sessionId={sessionId} rpcState={rpcState} />
       case 'auto-music':
         return <AutoMusicPage rpcClient={rpcClient} sessionId={sessionId} rpcState={rpcState} />
+      case 'background-minigame':
+        return (
+          <BackgroundMinigamePage
+            rpcClient={rpcClient}
+            sessionId={sessionId}
+            rpcState={rpcState}
+          />
+        )
       case 'custom-flow':
         return (
           <CustomFlowPage
@@ -595,6 +607,7 @@ export function MainScreen() {
             rpcClient={rpcClient}
           />
           <NotificationDrawer/>
+          <GameInstanceBinder rpcClient={rpcClient} rpcState={rpcState} />
           <div className="flex items-center gap-2 text-pink-400">
             <button
               type="button"
