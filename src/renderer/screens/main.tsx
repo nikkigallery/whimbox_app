@@ -44,6 +44,7 @@ import { HomePage } from '../pages/home-page'
 import { AutoNavigatePage } from '../pages/auto-navigate-page'
 import { OneDragonFlowPage } from '../pages/one-dragon-flow-page'
 import { OneDragonPage } from '../pages/one-dragon-page'
+import { OneDragonEnergyPage } from '../pages/one-dragon-energy-page'
 import { AutoMacroPage } from '../pages/auto-macro-page'
 import { AutoMusicPage } from '../pages/auto-music-page'
 import { CustomFlowPage } from '../pages/custom-flow-page'
@@ -87,6 +88,7 @@ const navItems: NavItem[] = [
     children: [
       { id: 'one-dragon-config', label: '一条龙配置', icon: Layers },
       { id: 'one-dragon-flow', label: '一条龙流程', icon: Layers },
+      { id: 'one-dragon-energy', label: '体力分配', icon: Layers },
     ],
   },
   { id: 'auto-trigger', label: '自动触发', icon: Sparkles },
@@ -493,6 +495,8 @@ export function MainScreen() {
             backendReloadVersion={backendReloadVersion}
           />
         )
+      case 'one-dragon-energy':
+        return <OneDragonEnergyPage rpcClient={rpcClient} backendReloadVersion={backendReloadVersion} />
       case 'auto-trigger':
         return <AutoTriggerPage rpcClient={rpcClient} backendReloadVersion={backendReloadVersion} />
       case 'toolbox':
