@@ -1,0 +1,234 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { closestCenter, DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
+import type { DragEndEvent } from '@dnd-kit/core'
+import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { GripVertical, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { ScrollCenterLayout } from 'renderer/components/scroll-center-layout'
+import { SettingsPageLayout } from 'renderer/components/settings-page-layout'
+import { Button } from 'renderer/components/ui/button'
+import { Checkbox } from 'renderer/components/ui/checkbox'
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from 'renderer/components/ui/combobox'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from 'renderer/components/ui/select'
+import type { IpcRpcClient } from 'renderer/lib/ipc-rpc'
+import { cn } from 'renderer/lib/utils'
+
+type EnergyType = 'weekly' | 'monster' | 'bless' | 'material' | 'zhaoxi'
+type EnergyItem = {
+  id: string
+  type: EnergyType
+  enabled: boolean
+  target: string
+  count: number | 'remaining'
+}
+type Response = { items: EnergyItem[]; material_cost: string; options: Record<string, string[]> }
+type Props = { rpcClient: IpcRpcClient; backendReloadVersion?: number }
+type EnergyRowProps = {
+  item: EnergyItem
+  index: number
+  total: number
+  options: Record<string, string[]>
+  onUpdate: (patch: Partial<EnergyItem>) => void
+  onRemove: () => void
+}
+type SearchableChoiceProps = {
+  label: string
+  value: string
+  options: string[]
+  onChange: (value: string) => void
+  className?: string
+}
+
+const labels: Record<EnergyType, string> = {
+  weekly: '周本', monster: '魔物试炼幻境', bless: '祝福闪光幻境',
+  material: '素材激化幻境', zhaoxi: '完成朝夕心愿',
+}
+const addable: EnergyType[] = ['weekly', 'monster', 'bless', 'material']
+const DEFAULT_MATERIAL_COST = '数量最多的材料'
+
+const createItemId = () => globalThis.crypto?.randomUUID?.()
+  ?? `energy_${Date.now()}_${Math.random().toString(16).slice(2)}`
+
+function SearchableChoice({ label, value, options, onChange, className }: SearchableChoiceProps) {
+  const [query, setQuery] = useState(value)
+  useEffect(() => setQuery(value), [value])
+
+  return <Combobox items={options} value={options.includes(value) ? value : null}
+    inputValue={query} onInputValueChange={setQuery}
+    onOpenChange={(open) => { if (!open) setQuery(value) }}
+    onValueChange={(selected) => {
+      if (typeof selected !== 'string' || !options.includes(selected)) return
+      setQuery(selected)
+      onChange(selected)
+    }}>
+    <ComboboxInput className={className} aria-label={label} placeholder="输入关键字筛选"
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={() => setQuery(value)} />
+    <ComboboxContent>
+      <ComboboxList>
+        {(option) => <ComboboxItem key={option} value={option}>{option}</ComboboxItem>}
+      </ComboboxList>
+      <ComboboxEmpty>没有匹配项</ComboboxEmpty>
+    </ComboboxContent>
+  </Combobox>
+}
+
+function EnergyRow({ item, index, total, options, onUpdate, onRemove }: EnergyRowProps) {
+  const fixed = index < 3
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: item.id,
+    disabled: fixed,
+  })
+  const style: CSSProperties = {
+    transform: transform
+      ? `translate3d(${transform.x}px, ${transform.y}px, 0) scaleX(${transform.scaleX}) scaleY(${transform.scaleY})`
+      : undefined,
+    transition,
+  }
+  const available = options[item.type] ?? []
+  const max = item.type === 'weekly' ? 1 : item.type === 'monster' && item.target === '无畏心芒' ? 3 : 99
+  const canRemain = index === total - 1 && item.type !== 'weekly' && item.type !== 'zhaoxi'
+
+  return <div ref={setNodeRef} style={style} className={cn(
+    'flex min-w-0 flex-nowrap items-center gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-3 dark:border-slate-800 dark:bg-slate-950/40',
+    isDragging && 'border-pink-300 shadow-lg ring-2 ring-pink-200/70 dark:border-pink-700 dark:ring-pink-900/60',
+  )}>
+    <Button type="button" variant="ghost" size="icon-sm"
+      className={cn('rounded-xl text-slate-400 dark:text-slate-500', !fixed && 'cursor-grab hover:text-slate-600 active:cursor-grabbing dark:hover:text-slate-200')}
+      disabled={fixed} aria-label={fixed ? '固定顺序' : '拖拽排序'}
+      {...(!fixed ? { ...attributes, ...listeners } : {})}>
+      <GripVertical className="size-4" />
+    </Button>
+    <span className="w-6 shrink-0 text-sm text-muted-foreground">{index + 1}</span>
+    {fixed ? <span className="min-w-28 shrink-0 whitespace-nowrap text-sm font-medium">{labels[item.type]}</span> :
+      <Select value={item.type} onValueChange={(value) => {
+        const type = value as EnergyType
+        onUpdate({ type, target: options[type]?.[0] ?? '', count: 1 })
+      }}><SelectTrigger className="w-36 shrink-0 rounded-xl"><SelectValue /></SelectTrigger><SelectContent>
+        {addable.map((type) => <SelectItem key={type} value={type}>{labels[type]}</SelectItem>)}
+      </SelectContent></Select>}
+    {item.type !== 'zhaoxi' && <>
+      <SearchableChoice label={`${labels[item.type]}目标`} value={item.target} options={available}
+        onChange={(target) => onUpdate({ target })} className="min-w-28 flex-1 rounded-xl" />
+      {canRemain && <Select value={item.count === 'remaining' ? 'remaining' : 'fixed'}
+        onValueChange={(value) => onUpdate({ count: value === 'remaining' ? 'remaining' : 1 })}>
+        <SelectTrigger className="w-36 shrink-0 rounded-xl"><SelectValue /></SelectTrigger><SelectContent>
+          <SelectItem value="fixed">指定次数</SelectItem><SelectItem value="remaining">消耗剩余能量</SelectItem>
+        </SelectContent></Select>}
+      {item.count !== 'remaining' && <label className="flex shrink-0 items-center gap-1 whitespace-nowrap text-sm text-muted-foreground">
+        <input key={`${item.id}-${item.count}`} aria-label="挑战次数" type="text" inputMode="numeric" pattern="[0-9]*" defaultValue={item.count}
+          onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, '') }}
+          onBlur={(event) => {
+            const count = Math.min(max, Math.max(1, Number(event.target.value) || 1))
+            event.currentTarget.value = String(count)
+            onUpdate({ count })
+          }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
+          className="h-9 w-12 rounded-md border border-input bg-background px-2 text-sm" />
+        <span>次</span>
+      </label>}
+    </>}
+    <label className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-slate-500">
+      <Checkbox checked={item.enabled} onCheckedChange={(checked) => onUpdate({ enabled: checked === true })}
+        className="data-[state=checked]:bg-pink-400 data-[state=checked]:border-pink-400 data-[state=checked]:text-white" />
+      启用
+    </label>
+    {!fixed && <Button type="button" variant="outline" size="icon-sm" className="rounded-xl text-red-500 hover:text-red-600"
+      onClick={onRemove} aria-label="删除项目" title="删除项目"><Trash2 className="size-4" /></Button>}
+  </div>
+}
+
+export function OneDragonEnergyPage({ rpcClient, backendReloadVersion }: Props) {
+  const [items, setItems] = useState<EnergyItem[]>([])
+  const [materialCost, setMaterialCost] = useState(DEFAULT_MATERIAL_COST)
+  const [options, setOptions] = useState<Record<string, string[]>>({})
+  const [loading, setLoading] = useState(true)
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
+  const ids = useMemo(() => items.map((item) => item.id), [items])
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    rpcClient.sendRequest<Response>('one_dragon.energy.get', {}).then((result) => {
+      if (!active) return
+      setItems(result.items)
+      setMaterialCost(result.material_cost)
+      setOptions(result.options)
+    }).catch(() => {
+      if (active) toast.error('加载体力分配失败')
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [rpcClient, backendReloadVersion])
+
+  const commit = useCallback((next: EnergyItem[]) => {
+    setItems(next)
+    saveQueue.current = saveQueue.current.catch(() => undefined).then(() =>
+      rpcClient.sendRequest('one_dragon.energy.update', { items: next })
+    ).catch(() => toast.error('保存体力分配失败，请重新打开页面确认配置'))
+  }, [rpcClient])
+
+  const updateMaterialCost = (value: string) => {
+    setMaterialCost(value)
+    saveQueue.current = saveQueue.current.catch(() => undefined).then(() =>
+      rpcClient.sendRequest('one_dragon.energy.update', { material_cost: value })
+    ).catch(() => toast.error('保存激化消耗材料失败，请重新打开页面确认配置'))
+  }
+
+  const update = (index: number, patch: Partial<EnergyItem>) => {
+    const next = items.map((item, i) => i === index ? { ...item, ...patch } : item)
+    const limit = next[index].type === 'weekly' ? 1
+      : next[index].type === 'monster' && next[index].target === '无畏心芒' ? 3 : 99
+    if (typeof next[index].count === 'number' && next[index].count > limit) next[index].count = limit
+    commit(next)
+  }
+
+  const add = () => {
+    const next = items.map((item) => item.count === 'remaining' ? { ...item, count: 1 } : item)
+    const newItem: EnergyItem = {
+      id: createItemId(), type: 'material', enabled: true,
+      target: options.material?.[0] ?? '闪亮泡泡', count: 1,
+    }
+    commit([...next, newItem])
+  }
+
+  const onDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event
+    if (!over || active.id === over.id) return
+    const from = items.findIndex((item) => item.id === active.id)
+    const to = items.findIndex((item) => item.id === over.id)
+    if (from < 3 || to < 3) return
+    const next = arrayMove(items, from, to)
+    if (next.some((item, i) => item.count === 'remaining' && i !== next.length - 1)) {
+      toast.error('请先取消末项的“消耗剩余能量”再调整顺序')
+      return
+    }
+    commit(next)
+  }
+
+  return <ScrollCenterLayout scrollOuter={false} innerClassName="flex flex-1 min-h-0 flex-col px-10 py-8">
+    <SettingsPageLayout className="flex-1 min-h-0" contentClassName="min-h-0 flex-1 overflow-hidden" scrollable={false} title="体力分配"
+      description="前三项固定位置；新增项目可拖拽排序，末项可消耗剩余能量。"
+      actions={<Button type="button" variant="outline" className="rounded-xl" onClick={add} disabled={loading || items.length < 3}>新增项目</Button>}>
+      {loading ? <p className="text-sm text-muted-foreground">加载中...</p> : <>
+        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+              <div className="space-y-2 pb-2">
+                {items.map((item, index) => <EnergyRow key={item.id} item={item} index={index} total={items.length}
+                  options={options} onUpdate={(patch) => update(index, patch)}
+                  onRemove={() => commit(items.filter((_, i) => i !== index))} />)}
+              </div>
+            </SortableContext>
+          </DndContext>
+        </div>
+        <div className="flex shrink-0 items-center gap-4 rounded-xl border border-slate-100 bg-slate-50 px-4 py-4 dark:border-slate-800 dark:bg-slate-950/40">
+          <span className="shrink-0 text-sm font-medium">素材激化幻境消耗材料</span>
+          <SearchableChoice label="素材激化幻境消耗材料" value={materialCost}
+            options={options.material_cost ?? []} onChange={updateMaterialCost}
+            className="ml-auto w-64 rounded-xl" />
+        </div>
+      </>}
+    </SettingsPageLayout>
+  </ScrollCenterLayout>
+}

@@ -14,7 +14,7 @@ import {
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
-import { GripVertical } from "lucide-react"
+import { GripVertical, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { ScrollCenterLayout } from "renderer/components/scroll-center-layout"
@@ -268,10 +268,13 @@ function SortableCustomStepRow({
       <Button
         type="button"
         variant="outline"
+        size="icon-sm"
         className="rounded-xl text-red-500 hover:text-red-600"
         onClick={onRemove}
+        aria-label="删除步骤"
+        title="删除步骤"
       >
-        删除
+        <Trash2 className="size-4" />
       </Button>
     </div>
   )

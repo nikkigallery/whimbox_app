@@ -14,7 +14,7 @@ import {
 } from '@dnd-kit/sortable'
 import type { CSSProperties } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { GripVertical } from 'lucide-react'
+import { GripVertical, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { ScrollCenterLayout } from 'renderer/components/scroll-center-layout'
@@ -277,12 +277,15 @@ function SortableFlowStep({
       </div>
 
       <Button
+        aria-label="删除步骤"
         className="rounded-xl text-red-500 hover:text-red-600"
         onClick={onRemove}
+        size="icon-sm"
+        title="删除步骤"
         type="button"
         variant="outline"
       >
-        删除
+        <Trash2 className="size-4" />
       </Button>
     </div>
   )
@@ -649,15 +652,18 @@ export function CustomFlowPage({
                 重命名
               </Button>
               <Button
+                aria-label="删除流程"
                 className="rounded-xl text-red-500 hover:text-red-600"
                 disabled={
                   loading || !!loadError || !activeFlow || flows.length <= 1
                 }
                 onClick={() => setDeleteDialogOpen(true)}
+                size="icon-sm"
+                title="删除流程"
                 type="button"
                 variant="outline"
               >
-                删除
+                <Trash2 className="size-4" />
               </Button>
             </div>
           </div>

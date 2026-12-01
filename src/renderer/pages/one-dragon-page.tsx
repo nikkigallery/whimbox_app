@@ -113,7 +113,10 @@ export function OneDragonPage({
         }
       >
         <ConfigFormFields
-          items={items}
+          items={items.filter((item) => ![
+            'energy_cost', 'jihua_target', 'jihua_most', 'jihua_cost', 'jihua_cost_2',
+            'jihua_cost_3', 'bless_target', 'monster_target', 'realm_target',
+          ].includes(item.key))}
           draftConfig={draftConfig}
           onValueChange={handleValueChangeAndSave}
           loading={loading}

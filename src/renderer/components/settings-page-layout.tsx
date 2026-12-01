@@ -11,6 +11,8 @@ type SettingsPageLayoutProps = {
   /** 设置项具体内容 */
   children: ReactNode
   className?: string
+  /** 内容容器的额外样式，例如固定底部设置项时让列表单独滚动。 */
+  contentClassName?: string
   /** 内容区是否可滚动（嵌入弹窗时由外层控制则用 false） */
   scrollable?: boolean
 }
@@ -21,6 +23,7 @@ export function SettingsPageLayout({
   actions,
   children,
   className,
+  contentClassName,
   scrollable = true,
 }: SettingsPageLayoutProps) {
   return (
@@ -43,7 +46,8 @@ export function SettingsPageLayout({
       <div
         className={cn(
           "flex flex-col gap-4",
-          scrollable && "min-h-0 min-w-0 flex-1 overflow-y-auto"
+          scrollable && "min-h-0 min-w-0 flex-1 overflow-y-auto",
+          contentClassName,
         )}
       >
         {children}
