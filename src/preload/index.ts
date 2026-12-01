@@ -200,9 +200,9 @@ const API = {
       ipcRenderer.invoke('map-mask-overlay:set-ignore-mouse-events', ignore),
   },
   pearPalLogin: {
-    open: (region: 'cn' | 'oversea') =>
+    open: (region: 'cn' | 'oversea' | 'steam') =>
       ipcRenderer.invoke('pearpal-login:open', region),
-    clear: (region: 'cn' | 'oversea') =>
+    clear: (region: 'cn' | 'oversea' | 'steam') =>
       ipcRenderer.invoke('pearpal-login:clear', region),
   },
   conversation: {
