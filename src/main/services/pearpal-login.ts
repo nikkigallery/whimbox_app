@@ -15,7 +15,8 @@ import { sendRpcRequest } from './rpc-bridge'
 
 const STORAGE_POLL_INTERVAL_MS = 400
 
-type PearPalRegion = 'cn' | 'oversea'
+type PearPalRegion = 'cn' | 'oversea' | 'steam'
+type BrowserLoginRegion = 'cn' | 'oversea'
 
 type PearPalLoginConfig = {
   label: string
@@ -24,7 +25,7 @@ type PearPalLoginConfig = {
   partition: string
 }
 
-const LOGIN_CONFIGS: Record<PearPalRegion, PearPalLoginConfig> = {
+const LOGIN_CONFIGS: Record<BrowserLoginRegion, PearPalLoginConfig> = {
   cn: {
     label: '国服/B服',
     url: 'https://myl.nuanpaper.com/tools/map',
@@ -50,8 +51,16 @@ let loginPromise: Promise<unknown> | null = null
 let loginRegion: PearPalRegion | null = null
 
 function parseRegion(value: unknown): PearPalRegion {
-  if (value === 'cn' || value === 'oversea') return value
+  if (value === 'cn' || value === 'oversea' || value === 'steam') return value
   throw new Error('不支持的美鸭梨区服')
+}
+
+/**
+ * Steam 客户端没有网页登录入口，登录态只能从浏览器 Local Storage 导入，
+ * 因此它没有自己的 Electron 分区与登录窗口。
+ */
+function isBrowserLoginRegion(region: PearPalRegion): region is BrowserLoginRegion {
+  return region === 'cn' || region === 'oversea'
 }
 
 function readLoginStorageScript(host: string) {
@@ -235,6 +244,11 @@ async function openAndAuthenticate(
   regionValue: unknown
 ) {
   const region = parseRegion(regionValue)
+  if (!isBrowserLoginRegion(region)) {
+    throw new Error(
+      'Steam 服没有网页登录入口，请在游戏内点一次「没鸭梨地图」后再打开遮罩'
+    )
+  }
   if (loginPromise) {
     if (loginRegion !== region) {
       throw new Error('请先完成或关闭当前区服的美鸭梨登录窗口')
@@ -268,20 +282,22 @@ async function clearLoginInformation(regionValue: unknown) {
   const window = loginWindowRef
   if (loginRegion === region && window && !window.isDestroyed()) window.destroy()
 
-  const loginSession = session.fromPartition(LOGIN_CONFIGS[region].partition)
-  await loginSession.clearStorageData()
-  await loginSession.clearCache()
+  if (isBrowserLoginRegion(region)) {
+    const loginSession = session.fromPartition(LOGIN_CONFIGS[region].partition)
+    await loginSession.clearStorageData()
+    await loginSession.clearCache()
 
-  // Remove the profile used by the retired Python WebView implementation.
-  if (region === 'cn') {
-    const localAppData =
-      process.env.LOCALAPPDATA || join(app.getPath('home'), 'AppData', 'Local')
-    const legacyStoragePath = join(localAppData, 'Whimbox', 'pearpal-webview')
-    await rm(legacyStoragePath, { recursive: true, force: true }).catch(error => {
-      log.warn(
-        `[pearpal-login] failed to remove legacy storage: ${error instanceof Error ? error.message : String(error)}`
-      )
-    })
+    // Remove the profile used by the retired Python WebView implementation.
+    if (region === 'cn') {
+      const localAppData =
+        process.env.LOCALAPPDATA || join(app.getPath('home'), 'AppData', 'Local')
+      const legacyStoragePath = join(localAppData, 'Whimbox', 'pearpal-webview')
+      await rm(legacyStoragePath, { recursive: true, force: true }).catch(error => {
+        log.warn(
+          `[pearpal-login] failed to remove legacy storage: ${error instanceof Error ? error.message : String(error)}`
+        )
+      })
+    }
   }
 
   return sendRpcRequest('map_mask.clear_pearpal_login', { region })

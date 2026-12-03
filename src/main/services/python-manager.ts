@@ -277,12 +277,22 @@ export class PythonManager extends EventEmitter {
         output: `使用最快的 pip 源: ${fastest}\n`,
       })
 
-      await this.runCommand(pythonEnv.command, ['-s', '-m', 'pip', 'install', '-i', fastest, 'setuptools'], true)
+      // setuptools refresh is cheap but can be slow on a cold pip cache;
+      // the old 30s default timed out on this machine.
+      await this.runCommand(
+        pythonEnv.command,
+        ['-s', '-m', 'pip', 'install', '-i', fastest, 'setuptools'],
+        true,
+        2 * 60 * 1000,
+      )
+      // The embedded Python already ships every runtime dependency. Without
+      // --no-deps pip re-resolves 150MB+ of langchain/onnxruntime/scipy and
+      // blows past the old 10-minute limit for a code-only wheel.
       const result = await this.runCommand(
         pythonEnv.command,
-        ['-s', '-m', 'pip', 'install', '-i', fastest, wheelPath],
+        ['-s', '-m', 'pip', 'install', '-i', fastest, '--no-deps', wheelPath],
         true,
-        10 * 60 * 1000,
+        30 * 60 * 1000,
       )
 
       this.emit('install-complete', {

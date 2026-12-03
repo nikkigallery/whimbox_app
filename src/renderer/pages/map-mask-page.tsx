@@ -29,19 +29,26 @@ import type {
 } from 'renderer/types/map-mask'
 
 type SetSelectedLabelsResponse = string[] | MapMaskLabelsResponse
-type PearPalRegion = 'cn' | 'oversea'
+type PearPalRegion = 'cn' | 'oversea' | 'steam'
 
 const PEARPAL_REGION_STORAGE_KEY = 'map-mask-pearpal-region'
 const regions: Array<{ id: PearPalRegion; name: string }> = [
   { id: 'cn', name: '国服/B服' },
   { id: 'oversea', name: '国际服' },
+  { id: 'steam', name: 'Steam服' },
 ]
+
+const REGION_LABELS: Record<PearPalRegion, string> = {
+  cn: '国服/B服',
+  oversea: '国际服',
+  steam: 'Steam服',
+}
 
 function initialPearPalRegion(): PearPalRegion {
   try {
-    return localStorage.getItem(PEARPAL_REGION_STORAGE_KEY) === 'oversea'
-      ? 'oversea'
-      : 'cn'
+    const saved = localStorage.getItem(PEARPAL_REGION_STORAGE_KEY)
+    if (saved === 'oversea' || saved === 'steam') return saved
+    return 'cn'
   } catch {
     return 'cn'
   }
@@ -89,6 +96,16 @@ const PEARPAL_EMPTY_PROGRESS_MESSAGE =
 
 function pearPalApiFailure(action: string) {
   return `${action}，可能是登录信息已过期。${PEARPAL_API_RECOVERY_HINT}`
+}
+
+/**
+ * Steam 服的失败原因来自后端（找不到/已失效的浏览器登录态），
+ * 比通用文案有用得多，直接展示给用户。
+ */
+function describeSteamImportFailure(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  if (!message.includes('美鸭梨登录态')) return null
+  return message.replace(/^Error[^:]*:\s*/, '').slice(0, 240)
 }
 
 function hasEmptyCollectionProgress(status: MapMaskUserStatus) {
@@ -163,9 +180,14 @@ export function MapMaskPage() {
   )
 
   const waitForLogin = useCallback(async () => {
-    let status = (await window.App.pearPalLogin.open(
-      region
-    )) as MapMaskUserStatus
+    // Steam 客户端没有网页登录入口：直接从本机浏览器的 localStorage 里
+    // 取回游戏内「没鸭梨地图」留下的 momoToken/momoNid。
+    let status =
+      region === 'steam'
+        ? ((await window.App.rpc.request('map_mask.import_browser_login', {
+            region,
+          })) as MapMaskUserStatus)
+        : ((await window.App.pearPalLogin.open(region)) as MapMaskUserStatus)
 
     for (let attempt = 0; attempt < 240; attempt += 1) {
       if (
@@ -270,6 +292,11 @@ export function MapMaskPage() {
         toast.error('自动化任务运行期间无法打开地图遮罩，请先结束任务再尝试')
         return
       }
+      const steamFailure = describeSteamImportFailure(error)
+      if (steamFailure) {
+        toast.error(steamFailure)
+        return
+      }
       toast.error(
         overlayActive
           ? '关闭地图遮罩失败，请稍后重试'
@@ -297,8 +324,9 @@ export function MapMaskPage() {
       const userStatus = await ensureUserSession()
       if (await clearEmptyProgressSession(userStatus)) return
       toast.success('收集进度已刷新')
-    } catch {
-      toast.error(pearPalApiFailure('刷新收集进度失败'))
+    } catch (error) {
+      const steamFailure = describeSteamImportFailure(error)
+      toast.error(steamFailure ?? pearPalApiFailure('刷新收集进度失败'))
     } finally {
       setRefreshing(false)
     }
@@ -342,7 +370,7 @@ export function MapMaskPage() {
       await window.App.pearPalLogin.clear(region)
       setClearLoginDialogOpen(false)
       toast.success(
-        `${region === 'cn' ? '国服/B服' : '国际服'}登录信息已清除，下次使用时需要重新登录`
+        `${REGION_LABELS[region]}登录信息已清除，下次使用时需要重新登录`
       )
     } catch {
       toast.error('清除登录信息失败，请重启奇想盒后再次尝试清除')
@@ -371,7 +399,9 @@ export function MapMaskPage() {
                   打开地图，即刻查看附近收集物
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
-                  首次使用会打开美鸭梨登录窗口，登录后即可同步未收集的点位。
+                  {region === 'steam'
+                    ? 'Steam 服没有独立的网页登录入口：先在游戏内点一次「没鸭梨地图」，让浏览器完成登录，再回到这里打开遮罩，奇想盒会自动读取浏览器里已有的登录状态。'
+                    : '首次使用会打开美鸭梨登录窗口，登录后即可同步未收集的点位。'}
                 </p>
                 <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">
                   奇想盒不会记录你的账号密码，请放心使用！
@@ -522,7 +552,7 @@ export function MapMaskPage() {
           <DialogHeader>
             <DialogTitle>清除地图遮罩登录信息？</DialogTitle>
             <DialogDescription>
-              将清除美鸭梨{region === 'cn' ? '国服/B服' : '国际服'}账号的本地登录缓存，并关闭当前地图遮罩。下次使用该区服时需要重新登录。
+              将清除美鸭梨{REGION_LABELS[region]}账号的本地登录缓存，并关闭当前地图遮罩。下次使用该区服时需要重新登录。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
