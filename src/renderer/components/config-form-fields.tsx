@@ -30,18 +30,29 @@ type MultiSelectInputProps = {
   options: string[]
   value: string[]
   placeholder?: string
+  label?: string
+  searchable?: boolean
+  className?: string
   onChange: (value: string[]) => void
 }
 
-function MultiSelectInput({
+export function MultiSelectInput({
   options,
   value,
   placeholder = "请选择",
+  label,
+  searchable = false,
+  className,
   onChange,
 }: MultiSelectInputProps) {
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const displayValue = value.length > 0 ? value.join(" , ") : ""
+  const keyword = query.trim().toLowerCase()
+  const visibleOptions = searchable && keyword
+    ? options.filter((option) => option.toLowerCase().includes(keyword))
+    : options
 
   useEffect(() => {
     if (!open) return
@@ -69,15 +80,19 @@ function MultiSelectInput({
   }
 
   return (
-    <div ref={wrapperRef} className="relative w-full min-w-[200px]">
+    <div ref={wrapperRef} className={cn("relative w-full min-w-[200px]", className)}>
       <button
         type="button"
+        aria-label={label}
         aria-expanded={open}
         className={cn(
           "border-input dark:bg-input/30 flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-1 text-left text-base shadow-xs transition-[color,box-shadow] outline-none md:text-sm",
           "focus-visible:border-pink-400 focus-visible:ring-[3px] focus-visible:ring-pink-200/70"
         )}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setQuery("")
+          setOpen((prev) => !prev)
+        }}
       >
         <span
           className={cn(
@@ -97,7 +112,19 @@ function MultiSelectInput({
       </button>
       {open ? (
         <div className="absolute left-0 top-full z-50 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-slate-200 bg-white p-1 shadow-md dark:border-slate-800 dark:bg-slate-900">
-          {options.map((option, index) => (
+          {searchable && (
+            <Input
+              aria-label="筛选选项"
+              placeholder="输入关键字筛选"
+              className="mb-1 h-8"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          )}
+          {searchable && visibleOptions.length === 0 && (
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">没有匹配项</p>
+          )}
+          {visibleOptions.map((option, index) => (
             <label
               key={`${option}-${index}`}
               className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"

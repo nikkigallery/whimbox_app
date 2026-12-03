@@ -5,11 +5,14 @@ import type { DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { GripVertical, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { MultiSelectInput } from 'renderer/components/config-form-fields'
 import { ScrollCenterLayout } from 'renderer/components/scroll-center-layout'
 import { SettingsPageLayout } from 'renderer/components/settings-page-layout'
 import { Button } from 'renderer/components/ui/button'
 import { Checkbox } from 'renderer/components/ui/checkbox'
-import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from 'renderer/components/ui/combobox'
+import {
+  Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList,
+} from 'renderer/components/ui/combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from 'renderer/components/ui/select'
 import type { IpcRpcClient } from 'renderer/lib/ipc-rpc'
 import { cn } from 'renderer/lib/utils'
@@ -19,7 +22,7 @@ type EnergyItem = {
   id: string
   type: EnergyType
   enabled: boolean
-  target: string
+  target: string | string[]
   count: number | 'remaining'
 }
 type Response = { items: EnergyItem[]; material_cost: string; options: Record<string, string[]> }
@@ -44,7 +47,7 @@ const labels: Record<EnergyType, string> = {
   weekly: '周本', monster: '魔物试炼幻境', bless: '祝福闪光幻境',
   material: '素材激化幻境', zhaoxi: '完成朝夕心愿',
 }
-const addable: EnergyType[] = ['weekly', 'monster', 'bless', 'material']
+const addable: EnergyType[] = ['monster', 'bless', 'material']
 const DEFAULT_MATERIAL_COST = '数量最多的材料'
 
 const createItemId = () => globalThis.crypto?.randomUUID?.()
@@ -87,8 +90,8 @@ function EnergyRow({ item, index, total, options, onUpdate, onRemove }: EnergyRo
     transition,
   }
   const available = options[item.type] ?? []
-  const max = item.type === 'weekly' ? 1 : item.type === 'monster' && item.target === '无畏心芒' ? 3 : 99
-  const canRemain = index === total - 1 && item.type !== 'weekly' && item.type !== 'zhaoxi'
+  const max = item.type === 'monster' && item.target === '无畏心芒' ? 3 : 99
+  const canRemain = index === total - 1
 
   return <div ref={setNodeRef} style={style} className={cn(
     'flex min-w-0 flex-nowrap items-center gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-3 dark:border-slate-800 dark:bg-slate-950/40',
@@ -108,8 +111,11 @@ function EnergyRow({ item, index, total, options, onUpdate, onRemove }: EnergyRo
       }}><SelectTrigger className="w-36 shrink-0 rounded-xl"><SelectValue /></SelectTrigger><SelectContent>
         {addable.map((type) => <SelectItem key={type} value={type}>{labels[type]}</SelectItem>)}
       </SelectContent></Select>}
-    {item.type !== 'zhaoxi' && <>
-      <SearchableChoice label={`${labels[item.type]}目标`} value={item.target} options={available}
+    {item.type === 'weekly' ? <MultiSelectInput options={available} searchable
+      label="周本目标" placeholder="选择周本" className="w-auto min-w-28 flex-1"
+      value={Array.isArray(item.target) ? item.target : item.target ? [item.target] : []}
+      onChange={(target) => onUpdate({ target })} /> : item.type !== 'zhaoxi' && <>
+      <SearchableChoice label={`${labels[item.type]}目标`} value={typeof item.target === 'string' ? item.target : ''} options={available}
         onChange={(target) => onUpdate({ target })} className="min-w-28 flex-1 rounded-xl" />
       {canRemain && <Select value={item.count === 'remaining' ? 'remaining' : 'fixed'}
         onValueChange={(value) => onUpdate({ count: value === 'remaining' ? 'remaining' : 1 })}>
