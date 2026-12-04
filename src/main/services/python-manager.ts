@@ -31,6 +31,12 @@ const DEFAULT_PIP_SOURCES = [
   'https://mirrors.aliyun.com/pypi/simple/',
 ]
 
+const SETUPTOOLS_PROBE_TIMEOUT_MS = 10_000
+const SETUPTOOLS_INSTALL_TIMEOUT_MS = 120_000
+const WHEEL_INSTALL_TIMEOUT_MS = 30 * 60_000
+// 与后端 requirements.txt 一致；Windows 通知仍依赖 pkg_resources。
+const COMPATIBLE_SETUPTOOLS = 'setuptools==80.9.0'
+
 export class PythonManager extends EventEmitter {
   embeddedPythonDir: string
   embeddedPythonPath: string
@@ -257,6 +263,18 @@ export class PythonManager extends EventEmitter {
     })
   }
 
+  private async canUseSetuptools(pythonCommand: string): Promise<boolean> {
+    const probe = process.platform === 'win32'
+      ? 'import setuptools; from pkg_resources import Requirement, resource_filename'
+      : 'import setuptools'
+    try {
+      await this.runCommand(pythonCommand, ['-s', '-c', probe], false, SETUPTOOLS_PROBE_TIMEOUT_MS)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async installWheelPackage(wheelPath: string) {
     try {
       if (!existsSync(wheelPath)) {
@@ -277,12 +295,26 @@ export class PythonManager extends EventEmitter {
         output: `使用最快的 pip 源: ${fastest}\n`,
       })
 
-      await this.runCommand(pythonEnv.command, ['-s', '-m', 'pip', 'install', '-i', fastest, 'setuptools'], true)
+      if (await this.canUseSetuptools(pythonEnv.command)) {
+        this.emit('install-progress', { output: '已检测到可用的 setuptools，跳过安装\n' })
+      } else {
+        this.emit('install-progress', { output: '正在安装 setuptools…\n' })
+        await this.runCommand(
+          pythonEnv.command,
+          ['-s', '-m', 'pip', 'install', '--force-reinstall', '-i', fastest, COMPATIBLE_SETUPTOOLS],
+          true,
+          SETUPTOOLS_INSTALL_TIMEOUT_MS,
+          '安装 setuptools 超时（120 秒）',
+        )
+      }
+
+      this.emit('install-progress', { output: '正在安装 Wheel 及依赖…\n' })
       const result = await this.runCommand(
         pythonEnv.command,
         ['-s', '-m', 'pip', 'install', '-i', fastest, wheelPath],
         true,
-        10 * 60 * 1000,
+        WHEEL_INSTALL_TIMEOUT_MS,
+        '安装 Wheel 及依赖超时（30 分钟）',
       )
 
       this.emit('install-complete', {
@@ -298,7 +330,7 @@ export class PythonManager extends EventEmitter {
     }
   }
 
-  runCommand(command: string, args: string[], emitProgress = false, timeout = 30000) {
+  runCommand(command: string, args: string[], emitProgress = false, timeout = 30000, timeoutMessage = '命令执行超时') {
     return new Promise<string>((resolve, reject) => {
       const processRef = spawn(command, args, {
         windowsHide: true,
@@ -311,7 +343,7 @@ export class PythonManager extends EventEmitter {
       if (timeout) {
         timeoutId = setTimeout(() => {
           processRef.kill()
-          reject(new Error('命令执行超时'))
+          reject(new Error(timeoutMessage))
         }, timeout)
       }
 
