@@ -91,9 +91,6 @@ export function AutoTriggerPage({
           <h1 className="text-xl font-semibold text-slate-800 dark:text-slate-100">
             自动触发
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            觉得太慢了？可在设置中开启“高性能模式”
-          </p>
         </div>
       </div>
 
