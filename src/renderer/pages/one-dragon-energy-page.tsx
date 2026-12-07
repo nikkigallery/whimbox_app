@@ -3,13 +3,14 @@ import type { CSSProperties } from 'react'
 import { closestCenter, DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import type { DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { GripVertical, Trash2 } from 'lucide-react'
+import { CircleHelp, GripVertical, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { MultiSelectInput } from 'renderer/components/config-form-fields'
 import { ScrollCenterLayout } from 'renderer/components/scroll-center-layout'
 import { SettingsPageLayout } from 'renderer/components/settings-page-layout'
 import { Button } from 'renderer/components/ui/button'
 import { Checkbox } from 'renderer/components/ui/checkbox'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from 'renderer/components/ui/tooltip'
 import {
   Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList,
 } from 'renderer/components/ui/combobox'
@@ -25,7 +26,8 @@ type EnergyItem = {
   target: string | string[]
   count: number | 'remaining'
 }
-type Response = { items: EnergyItem[]; material_cost: string; options: Record<string, string[]> }
+type Preferences = { double_priority: boolean; default_monster: string; default_bless: string; material_cost: string }
+type Response = Preferences & { items: EnergyItem[]; options: Record<string, string[]> }
 type Props = { rpcClient: IpcRpcClient; backendReloadVersion?: number }
 type EnergyRowProps = {
   item: EnergyItem
@@ -146,7 +148,8 @@ function EnergyRow({ item, index, total, options, onUpdate, onRemove }: EnergyRo
 
 export function OneDragonEnergyPage({ rpcClient, backendReloadVersion }: Props) {
   const [items, setItems] = useState<EnergyItem[]>([])
-  const [materialCost, setMaterialCost] = useState(DEFAULT_MATERIAL_COST)
+  const [prefs, setPrefs] = useState<Preferences>({ double_priority: true, default_monster: '无畏心芒',
+    default_bless: '理想之城', material_cost: DEFAULT_MATERIAL_COST })
   const [options, setOptions] = useState<Record<string, string[]>>({})
   const [loading, setLoading] = useState(true)
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
@@ -159,7 +162,8 @@ export function OneDragonEnergyPage({ rpcClient, backendReloadVersion }: Props) 
     rpcClient.sendRequest<Response>('one_dragon.energy.get', {}).then((result) => {
       if (!active) return
       setItems(result.items)
-      setMaterialCost(result.material_cost)
+      setPrefs({ double_priority: result.double_priority ?? true, default_monster: result.default_monster ?? '无畏心芒',
+        default_bless: result.default_bless ?? '理想之城', material_cost: result.material_cost })
       setOptions(result.options)
     }).catch(() => {
       if (active) toast.error('加载体力分配失败')
@@ -174,11 +178,11 @@ export function OneDragonEnergyPage({ rpcClient, backendReloadVersion }: Props) 
     ).catch(() => toast.error('保存体力分配失败，请重新打开页面确认配置'))
   }, [rpcClient])
 
-  const updateMaterialCost = (value: string) => {
-    setMaterialCost(value)
+  const updatePrefs = (patch: Partial<Preferences>) => {
+    setPrefs((previous) => ({ ...previous, ...patch }))
     saveQueue.current = saveQueue.current.catch(() => undefined).then(() =>
-      rpcClient.sendRequest('one_dragon.energy.update', { material_cost: value })
-    ).catch(() => toast.error('保存激化消耗材料失败，请重新打开页面确认配置'))
+      rpcClient.sendRequest('one_dragon.energy.update', patch)
+    ).catch(() => toast.error('保存幻境设置失败，请重新打开页面确认配置'))
   }
 
   const update = (index: number, patch: Partial<EnergyItem>) => {
@@ -217,7 +221,7 @@ export function OneDragonEnergyPage({ rpcClient, backendReloadVersion }: Props) 
       description="前三项固定位置；新增项目可拖拽排序，末项可消耗剩余能量。"
       actions={<Button type="button" variant="outline" className="rounded-xl" onClick={add} disabled={loading || items.length < 3}>新增项目</Button>}>
       {loading ? <p className="text-sm text-muted-foreground">加载中...</p> : <>
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-gutter:stable]">
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
               <div className="space-y-2 pb-2">
@@ -227,12 +231,46 @@ export function OneDragonEnergyPage({ rpcClient, backendReloadVersion }: Props) 
               </div>
             </SortableContext>
           </DndContext>
-        </div>
-        <div className="flex shrink-0 items-center gap-4 rounded-xl border border-slate-100 bg-slate-50 px-4 py-4 dark:border-slate-800 dark:bg-slate-950/40">
-          <span className="shrink-0 text-sm font-medium">素材激化幻境消耗材料</span>
-          <SearchableChoice label="素材激化幻境消耗材料" value={materialCost}
-            options={options.material_cost ?? []} onChange={updateMaterialCost}
-            className="ml-auto w-64 rounded-xl" />
+          <div className="mt-auto shrink-0 space-y-3 rounded-xl border border-slate-100 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/40">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 text-sm font-medium">
+                双倍活动优先
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button type="button" aria-label="双倍活动优先说明"
+                        className="inline-flex size-5 cursor-help items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-ring">
+                        <CircleHelp className="size-4" aria-hidden="true" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent
+                      side="top"
+                      sideOffset={4}
+                      collisionPadding={8}
+                      className="w-max max-w-[var(--radix-tooltip-content-available-width)] text-wrap"
+                    >
+                      检测到双倍活动时，会优先按下方设置的默认关卡和消耗材料挑战，再执行普通体力计划。
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </div>
+              <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-slate-500">
+                <Checkbox checked={prefs.double_priority} aria-label="启用双倍活动优先"
+                  onCheckedChange={(v) => updatePrefs({ double_priority: v === true })}
+                  className="data-[state=checked]:bg-pink-400 data-[state=checked]:border-pink-400 data-[state=checked]:text-white" />
+                启用
+              </label>
+            </div>
+            {([
+              ['default_monster', 'monster', '魔物试炼幻境默认关卡'],
+              ['default_bless', 'bless', '祝福闪光幻境默认关卡'],
+              ['material_cost', 'material_cost', '素材激化幻境默认消耗材料'],
+            ] as const).map(([key, group, label]) => <div key={key} className="flex items-center justify-between gap-3">
+              <span className="shrink-0 text-sm font-medium">{label}</span>
+              <SearchableChoice label={label} value={prefs[key]} options={options[group] ?? []}
+                onChange={(v) => updatePrefs({ [key]: v })} className="w-64 rounded-xl" />
+            </div>)}
+          </div>
         </div>
       </>}
     </SettingsPageLayout>

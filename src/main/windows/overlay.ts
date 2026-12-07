@@ -3,6 +3,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { createWindow } from 'lib/electron-app/factories/windows/create'
 import { gameWindowTracker } from '../services/game-window-tracker'
 
+const TOOLBAR_WIDTH = 500
 let win: BrowserWindow | null = null
 let timer: ReturnType<typeof setInterval> | undefined
 const runs = new Set<string>()
@@ -19,12 +20,13 @@ export function toolbarLog(id: string, message: string) {
 async function align() {
   const bounds = await gameWindowTracker.refresh()
   if (!win || win.isDestroyed() || !runs.size) return
-  if (!bounds.isGameWindowFound || !bounds.isForeground || bounds.isMinimized) {
+  const display = bounds.displayBounds
+  if (!display || !bounds.isGameWindowFound || !bounds.isForeground || bounds.isMinimized) {
     if (win.isVisible()) win.hide()
     return
   }
-  const width = Math.min(660, bounds.width)
-  const x = Math.round(bounds.x + (bounds.width - width) / 2), y = bounds.y + 6
+  const width = Math.min(TOOLBAR_WIDTH, display.width)
+  const x = display.x + Math.round((display.width - width) / 2), y = display.y
   const old = win.getBounds()
   if (Math.abs(old.x-x)>1 || Math.abs(old.y-y)>1 || Math.abs(old.width-width)>1)
     win.setBounds({x, y, width, height: 38})
@@ -44,7 +46,7 @@ export function stopToolbar(id?: string) {
 }
 export async function OverlayWindow() {
   ipcMain.handle("toolbar:get", () => lastLine)
-  win = createWindow({ id: 'overlay', title: '奇想盒 · 任务状态', width: 660, height: 38,
+  win = createWindow({ id: 'overlay', title: '奇想盒 · 任务状态', width: TOOLBAR_WIDTH, height: 38,
     show: false, frame: false, transparent: true, resizable: false, focusable: false,
     alwaysOnTop: true, skipTaskbar: true, hasShadow: false, backgroundColor: '#00000000',
     webPreferences: { preload: join(__dirname, '../preload/index.js'), backgroundThrottling: false } })
