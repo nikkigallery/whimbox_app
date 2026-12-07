@@ -37,7 +37,8 @@ export function createTray(mainWindow: BrowserWindow) {
       {
         label: '关闭奇想盒',
         click: () => {
-          app.quit()
+          if (mainWindow.isDestroyed()) app.quit()
+          else mainWindow.close()
         },
       },
     ])

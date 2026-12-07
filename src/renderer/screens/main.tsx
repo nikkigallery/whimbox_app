@@ -130,14 +130,11 @@ export function MainScreen() {
     displayVersion,
     updateState,
     updatePromptOpen,
-    updatePromptCurrent,
-    updatePromptNew,
+    installReady,
     closeUpdatePrompt,
     runUnifiedUpdateCheck,
     handleCheckAppUpdate,
     handleManualAppUpdate,
-    handleUpdatePromptUpdate,
-    handleUpdatePromptIgnore,
   } = useUnifiedUpdate({
     launcherApi,
     appUpdater,
@@ -330,7 +327,7 @@ export function MainScreen() {
   }, [rpcState, rpcClient])
 
   useEffect(() => {
-    launcherApi.onAuthState((data) => {
+    const off = launcherApi.onAuthState((data) => {
       setAuthStateVersion((v) => v + 1)
       applyAuthState(data)
       if (data?.user?.is_vip) {
@@ -341,6 +338,7 @@ export function MainScreen() {
 
     launcherApi.refreshAuth().catch(() => {})
     refreshUserState()
+    return off
   }, [
     launcherApi,
     applyAuthState,
@@ -426,15 +424,12 @@ export function MainScreen() {
       <UpdatePromptDialog
         open={updatePromptOpen}
         onClose={closeUpdatePrompt}
-        currentVersion={updatePromptCurrent}
-        newVersion={updatePromptNew}
-        onUpdate={handleUpdatePromptUpdate}
-        onIgnore={handleUpdatePromptIgnore}
+        onInstall={() => installReady(true)}
+        onExit={() => void appUpdater.exitWithoutUpdate()}
       />
       <GlobalProgressModal
         state={taskProgressState}
         onClose={() => setTaskProgressState({ status: 'idle' })}
-        onRestartAndInstall={() => appUpdater.quitAndInstall()}
       />
       <AliveScope>
       <main className="flex h-screen flex-col bg-background text-foreground">
@@ -444,6 +439,15 @@ export function MainScreen() {
           <div className="flex items-center gap-2 text-sm font-semibold">
             <span>奇想盒</span>
             <span className="text-xs text-pink-300">{displayVersion || '—'}</span>
+            {updateState.status === 'ready' ? (
+              <button type="button" className="app-no-drag rounded-full bg-pink-50 px-2 py-1 text-xs text-pink-600 hover:bg-pink-100"
+                title="安装更新并重新打开奇想盒" onClick={() => installReady(false)}>更新已就绪</button>
+            ) : updateState.status === 'error' ? (
+              <button type="button" className="app-no-drag text-xs text-slate-500"
+                title={updateState.message} onClick={handleCheckAppUpdate}>更新失败 · 重试</button>
+            ) : ['checking', 'downloading', 'installing'].includes(updateState.status) && (
+              <span role="status" className="text-xs text-slate-500">{updateState.message}</span>
+            )}
           </div>
         </div>
         <div className="app-no-drag flex items-center gap-3">
@@ -660,7 +664,7 @@ export function MainScreen() {
                     第一次使用请先更新奇想盒后端
                   </h1>
                   <p className="mt-3 select-text text-sm text-slate-500 dark:text-slate-400">
-                    请查看右上角通知中的使用教程，进行更新。
+                    自动更新用户可在标题栏显示「更新已就绪」后点击安装，也可在设置中手动安装后端。
                   </p>
                   <p className="mt-1 select-text text-sm text-slate-500 dark:text-slate-400">
                     若使用教程无法打开，可直接访问：

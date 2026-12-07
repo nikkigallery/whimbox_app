@@ -278,16 +278,16 @@ export const content: SettingContent = {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-semibold text-slate-700 dark:text-slate-100">更新</p>
-            <p className="text-xs text-slate-400">如果之前忽略了更新，可以在这里重新检查</p>
+            <p className="text-xs text-slate-400">新版本会在后台下载，就绪后可在标题栏或退出时安装</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
               onClick={onCheckUpdate}
-              disabled={isProcessing || updateState.status === "checking"}
+              disabled={isProcessing || ["checking", "downloading", "installing"].includes(updateState.status)}
             >
-              自动更新
+              检查更新
             </Button>
             <Button
               variant="secondary"
@@ -301,7 +301,7 @@ export const content: SettingContent = {
               variant="secondary"
               size="sm"
               onClick={onManualUpdate}
-              disabled={isProcessing}
+              disabled={isProcessing || ["checking", "downloading", "installing", "ready"].includes(updateState.status)}
             >
               手动更新后端
             </Button>

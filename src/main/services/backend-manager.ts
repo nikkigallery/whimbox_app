@@ -1,12 +1,12 @@
-import { app, shell } from 'electron'
+import { app } from 'electron'
 import { spawn } from 'node:child_process'
-import { unlinkSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { EventEmitter } from 'node:events'
 
 import log from 'electron-log/main.js'
 
 import { downloader } from './downloader'
+import { cleanWheelCache } from './wheel-cache'
 import { pythonManager } from './python-manager'
 
 import path from 'node:path'
@@ -76,7 +76,7 @@ export class BackendManager extends EventEmitter {
     return this.backendStatus
   }
 
-  async installWhl(wheelPath: string, deleteWheel = true) {
+  async installWhl(wheelPath: string, source: 'automatic' | 'manual' = 'automatic') {
     if (!wheelPath) {
       throw new Error('没有找到更新包')
     }
@@ -92,12 +92,10 @@ export class BackendManager extends EventEmitter {
 
     await this.refreshBackendStatus()
 
-    if (deleteWheel) {
-      try {
-        unlinkSync(wheelPath)
-      } catch {
-        // ignore cleanup failures
-      }
+    try {
+      await cleanWheelCache(downloader.getDownloadDirectory(), source === 'manual' ? wheelPath : undefined)
+    } catch (err) {
+      log.scope('updater').warn('后端已安装，部分 wheel 缓存未能清理', err)
     }
 
     return { success: true, packageInfo }
@@ -106,7 +104,7 @@ export class BackendManager extends EventEmitter {
   async downloadAndInstallWhl(url: string, md5?: string) {
     const fileName = path.basename(new URL(url).pathname);
     const wheelPath = await downloader.downloadWheelPackage({ url, fileName, md5 })
-    return this.installWhl(wheelPath, true)
+    return this.installWhl(wheelPath)
   }
 
   extractPackageInfo(fileName: string) {
@@ -159,16 +157,29 @@ export class BackendManager extends EventEmitter {
     return { success: true }
   }
 
+  isRunning() {
+    return this.backendProcess !== null
+  }
+
   async stopBackend() {
     if (!this.backendProcess) {
       return { success: true, message: '后端未运行' }
     }
-    this.backendProcess.kill('SIGTERM')
-    setTimeout(() => {
-      if (this.backendProcess && !this.backendProcess.killed) {
-        this.backendProcess.kill('SIGKILL')
+    const proc = this.backendProcess
+    await new Promise<void>((resolve, reject) => {
+      const closed = () => {
+        clearTimeout(force)
+        clearTimeout(deadline)
+        resolve()
       }
-    }, 3000)
+      const force = setTimeout(() => proc.kill('SIGKILL'), 3000)
+      const deadline = setTimeout(() => {
+        proc.off('close', closed)
+        reject(new Error('等待后端退出超时'))
+      }, 10000)
+      proc.once('close', closed)
+      proc.kill('SIGTERM')
+    })
     return { success: true }
   }
 }

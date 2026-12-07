@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { holdUpdateClose } from '../services/updater'
 import windowStateKeeper from 'electron-window-state'
 import { join } from 'node:path'
 
@@ -47,7 +48,11 @@ export async function MainWindow() {
     window.show()
   })
 
-  window.on('close', () => {
+  window.on('close', event => {
+    if (holdUpdateClose(window)) {
+      event.preventDefault()
+      return
+    }
     for (const window of BrowserWindow.getAllWindows()) {
       window.destroy()
     }

@@ -1,3 +1,4 @@
+import type { AppUpdateState } from 'shared/update'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { RpcError, RpcNotification, RpcState } from 'shared/rpc-types'
 
@@ -27,24 +28,20 @@ ipcRenderer.on(
   },
 )
 
-/** 与 main 进程 AppUpdateState 一致，供渲染进程使用 */
-type AppUpdateState = {
-  status: string
-  message: string
-  version?: string
-  url?: string
-  transferred?: number
-  total?: number
-}
 
 const API = {
   sayHelloFromBridge: () => console.log('\nHello from bridgeAPI! 👋\n\n'),
   username: process.env.USER,
   appUpdater: {
-    checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates'),
-    downloadAndInstallUpdate: () => ipcRenderer.invoke('app:download-and-install-update'),
-    quitAndInstall: () => ipcRenderer.invoke('app:quit-and-install'),
-    getManualUpdateUrl: () => ipcRenderer.invoke('app:get-manual-update-url') as Promise<string | null>,
+    checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates') as Promise<AppUpdateState>,
+    getState: () => ipcRenderer.invoke('app:update-snapshot') as Promise<AppUpdateState>,
+    installReady: (onExit: boolean) => ipcRenderer.invoke('app:install-ready', onExit),
+    exitWithoutUpdate: () => ipcRenderer.invoke('app:exit-without-update'),
+    onExitPrompt: (callback: () => void) => {
+      const listener = () => callback()
+      ipcRenderer.on('app:update-exit-prompt', listener)
+      return () => ipcRenderer.removeListener('app:update-exit-prompt', listener)
+    },
     onUpdateState: (callback: (state: AppUpdateState) => void) => {
       const listener = (_: Electron.IpcRendererEvent, state: AppUpdateState) => callback(state)
       ipcRenderer.on('app:update-state', listener)
@@ -253,7 +250,9 @@ const API = {
     onAuthState: (
       callback: (data: { user: { id: number; username: string; avatar?: string; is_vip: boolean; vip_expiry_data?: string } } | null) => void,
     ) => {
-      ipcRenderer.on('launcher:auth-state', (_, data) => callback(data))
+      const listener = (_: Electron.IpcRendererEvent, data: Parameters<typeof callback>[0]) => callback(data)
+      ipcRenderer.on('launcher:auth-state', listener)
+      return () => { ipcRenderer.removeListener('launcher:auth-state', listener) }
     },
     syncSubscribedScripts: (
       scriptsData: { scripts: Array<{ name: string; md5: string; id: number }> },

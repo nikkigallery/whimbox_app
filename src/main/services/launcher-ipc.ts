@@ -246,7 +246,7 @@ export function registerLauncherIpc(window: BrowserWindow) {
     runWhlInstallWithProgress(window, '更新中', {
       initialMessage: '正在安装…',
       withDownload: false,
-      work: () => backendManager.installWhl(wheelPath, false),
+      work: () => backendManager.installWhl(wheelPath, 'manual'),
     }),
   )
 
@@ -363,7 +363,9 @@ export function registerLauncherIpc(window: BrowserWindow) {
   ipcMain.handle('launcher:open-logs-folder', () => shell.openPath(getLogsDir()))
 
   downloader.on('progress', (progress) => {
-    window.webContents.send('launcher:download-progress', progress)
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+      window.webContents.send('launcher:download-progress', progress)
+    }
   })
 
   pythonManager.on('install-progress', (data) => {

@@ -13,19 +13,8 @@ export type SettingItem = {
   value: string
 }
 
-export type UpdateState = {
-  status:
-    | "idle"
-    | "checking"
-    | "available"
-    | "downloading"
-    | "installing"
-    | "up-to-date"
-    | "error"
-  message: string
-  transferred?: number
-  total?: number
-}
+export type { AppUpdateState as UpdateState } from 'shared/update'
+import type { AppUpdateState as UpdateState } from 'shared/update'
 
 export type SettingsDialogProps = {
   /** 与主界面一致：前后端版本号中较大者 */

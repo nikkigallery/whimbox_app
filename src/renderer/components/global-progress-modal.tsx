@@ -19,16 +19,12 @@ export type TaskProgressState = {
 type GlobalProgressModalProps = {
   state: TaskProgressState
   onClose?: () => void
-  /** 更新应用已下载完成时展示「重启并安装」主按钮 */
-  onRestartAndInstall?: () => void
 }
 
-export function GlobalProgressModal({ state, onClose, onRestartAndInstall }: GlobalProgressModalProps) {
+export function GlobalProgressModal({ state, onClose }: GlobalProgressModalProps) {
   const { status, title, message, progress, error } = state
   const visible = status !== 'idle'
   const canClose = status === 'success' || status === 'error'
-  const showRestartAndInstall =
-    canClose && onRestartAndInstall && message?.includes('重启并安装')
 
   return (
     <Dialog
@@ -88,11 +84,6 @@ export function GlobalProgressModal({ state, onClose, onRestartAndInstall }: Glo
 
           {canClose && onClose && (
             <DialogFooter className="flex justify-end gap-2 pt-2 sm:justify-end">
-              {showRestartAndInstall && (
-                <Button size="sm" onClick={onRestartAndInstall}>
-                  重启并安装
-                </Button>
-              )}
               <Button variant="outline" size="sm" onClick={onClose}>
                 关闭
               </Button>

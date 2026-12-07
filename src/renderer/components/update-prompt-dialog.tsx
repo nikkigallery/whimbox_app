@@ -8,49 +8,25 @@ import {
 } from 'renderer/components/ui/dialog'
 import { Button } from 'renderer/components/ui/button'
 
-export type UpdatePromptDialogProps = {
+export function UpdatePromptDialog({ open, onClose, onInstall, onExit }: {
   open: boolean
   onClose: () => void
-  currentVersion: string
-  newVersion: string
-  onUpdate: () => void
-  onIgnore: () => void
-}
-
-export function UpdatePromptDialog({
-  open,
-  onClose,
-  currentVersion,
-  newVersion,
-  onUpdate,
-  onIgnore,
-}: UpdatePromptDialogProps) {
-  const handleIgnore = () => {
-    onIgnore()
-    onClose()
-  }
-
-  const handleUpdate = () => {
-    onUpdate()
-    onClose()
-  }
-
+  onInstall: () => void
+  onExit: () => void
+}) {
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={value => !value && onClose()}>
       <DialogContent showCloseButton>
         <DialogHeader>
-          <DialogTitle>发现新版本</DialogTitle>
+          <DialogTitle>退出前安装更新？</DialogTitle>
           <DialogDescription>
-            发现新版本可用。
+            更新包已下载完成。现在安装，下次打开即可使用新版本。
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter showCloseButton={false}>
-          <Button variant="outline" size="sm" onClick={handleIgnore}>
-            忽略该版本
-          </Button>
-          <Button size="sm" onClick={handleUpdate}>
-            立即更新
-          </Button>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>取消</Button>
+          <Button variant="outline" onClick={onExit}>仅退出</Button>
+          <Button onClick={onInstall}>安装并退出</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
