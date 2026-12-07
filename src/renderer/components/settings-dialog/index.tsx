@@ -13,13 +13,11 @@ import { cn } from "renderer/lib/utils"
 
 import type { SettingsDialogProps, SettingItem } from "./types"
 import * as whimboxSettings from "./whimbox-settings"
-import * as agentSettings from "./agent-settings"
 import * as shortcutsSettings from "./shortcuts-settings"
 import * as weixinSettings from "./weixin-settings"
 
 const settingSections = [
   whimboxSettings.section,
-  agentSettings.section,
   shortcutsSettings.section,
   weixinSettings.section,
 ]
@@ -40,12 +38,6 @@ const settingsContent: Record<
     title: whimboxSettings.content.title,
     description: whimboxSettings.content.description,
     render: whimboxSettings.content.render,
-  },
-  agent: {
-    title: agentSettings.content.title,
-    description: agentSettings.content.description,
-    items: agentSettings.content.items,
-    render: agentSettings.content.render,
   },
   shortcuts: {
     title: shortcutsSettings.content.title,

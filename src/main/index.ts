@@ -19,10 +19,9 @@ import { registerAppUpdater, unregisterAppUpdater } from './services/updater'
 import { pythonManager } from './services/python-manager'
 import { registerRpcBridge, setRpcMainWindow, stopRpcBridge, waitForRpcConnected } from './services/rpc-bridge'
 import { createTray, destroyTray } from './services/tray'
-import { registerConversationBridge } from './services/conversation-bridge'
 import { registerPearPalLoginIpc, unregisterPearPalLoginIpc } from './services/pearpal-login'
 import { MainWindow } from './windows/main'
-import { OverlayWindow, persistOverlayState } from './windows/overlay'
+import { OverlayWindow } from './windows/overlay'
 import { SplashWindow } from './windows/splash'
 import { persistMapMaskOverlayState } from './windows/map-mask-overlay'
 import { persistVideoOverlayState, unregisterVideoOverlayShortcuts } from './windows/video-overlay'
@@ -277,7 +276,6 @@ makeAppWithSingleInstanceLock(async () => {
   const overlayWindow = await OverlayWindow()
   void overlayWindow
 
-  registerConversationBridge(window)
   registerPearPalLoginIpc(window)
   createTray(window)
   ipcMain.handle('window:minimize-to-tray', () => {
@@ -309,7 +307,6 @@ makeAppWithSingleInstanceLock(async () => {
 })
 
 app.on('before-quit', () => {
-  persistOverlayState()
   persistVideoOverlayState()
   persistMapMaskOverlayState()
   unregisterVideoOverlayShortcuts()

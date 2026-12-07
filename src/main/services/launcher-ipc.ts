@@ -1,5 +1,5 @@
 import { app, dialog, ipcMain, nativeImage, shell, type BrowserWindow } from 'electron'
-import { mkdirSync, readdirSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import log from 'electron-log/main.js'
@@ -38,9 +38,6 @@ function lastLine(output: string | undefined): string {
   return line || '正在安装…'
 }
 
-function getAgentWorkspaceDir(): string {
-  return join(process.cwd(), 'configs', 'agent_workspace')
-}
 
 /**
  * 统一执行 whl 安装流程并向前端发送进度（下载阶段可选，安装阶段按输出次数累加 0.25，超过 100 归零）。
@@ -364,11 +361,6 @@ export function registerLauncherIpc(window: BrowserWindow) {
 
   ipcMain.handle('launcher:open-scripts-folder', () => scriptManager.openScriptsFolder())
   ipcMain.handle('launcher:open-logs-folder', () => shell.openPath(getLogsDir()))
-  ipcMain.handle('launcher:open-agent-workspace-folder', () => {
-    const workspaceDir = getAgentWorkspaceDir()
-    mkdirSync(workspaceDir, { recursive: true })
-    return shell.openPath(workspaceDir)
-  })
 
   downloader.on('progress', (progress) => {
     window.webContents.send('launcher:download-progress', progress)

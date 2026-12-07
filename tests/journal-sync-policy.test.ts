@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { KEEPALIVE_INTERVAL_MS as period, syncJournalAccount } from '../src/main/services/journal-sync-policy'
+
+const now = 4 * period
+const auth = {data: {reason: 'journal_auth_expired'}}
+async function check(age: number | undefined, error?: unknown, cooldown = 0) {
+  const calls: string[] = []
+  const work = syncJournalAccount(age === undefined ? undefined : {lastVerified: now-age}, cooldown,
+    async () => { calls.push('api'); if (error) throw error },
+    async () => { calls.push('map') }, now)
+  return {calls, error: await work.then(()=>undefined, e=>e)}
+}
+
+test('startup and ordinary polling reuse verified credentials without opening a window', async () => {
+  assert.deepEqual(await check(300000), {calls:['api'],error:undefined})
+})
+test('due keepalive and legacy profiles use the browser', async () => {
+  assert.deepEqual((await check(period)).calls,['api','map'])
+  assert.deepEqual((await check(undefined)).calls,['map'])
+})
+test('only explicit auth failure triggers immediate renewal', async () => {
+  assert.deepEqual(await check(1,auth),{calls:['api','map'],error:undefined})
+  for (const e of [new Error('timeout'),{data:{detail:'角色身份已改变，请重新登录'}}]) {
+    assert.deepEqual(await check(period,e),{calls:['api'],error:e})
+  }
+})
+test('keepalive cooldown does not suppress five-minute data sync', async () => {
+  assert.deepEqual(await check(period,undefined,now+1),{calls:['api'],error:undefined})
+  assert.deepEqual(await check(1,auth,now+1),{calls:['api'],error:auth})
+})

@@ -1,6 +1,5 @@
 ﻿import {
   ChevronDown,
-  CircleDot,
   Gift,
   Home,
   Keyboard,
@@ -52,7 +51,6 @@ import { ScriptSubscribePage } from '../pages/script-subscribe-page'
 import { ToolboxPage } from '../pages/toolbox-page'
 import { IpcRpcClient } from 'renderer/lib/ipc-rpc'
 import { apiClient } from 'renderer/lib/api-client'
-import { type ConversationSendPayload, useHomeConversation } from 'renderer/hooks/use-home-conversation'
 import { useUnifiedUpdate } from 'renderer/hooks/use-unified-update'
 import { toast } from 'sonner'
 import { Toaster } from 'renderer/components/ui/sonner'
@@ -107,12 +105,6 @@ const navItems: NavItem[] = [
   { id: 'toolbox', label: '工具箱', icon: Wrench },
 ]
 
-type AgentStatusState = {
-  ready: boolean
-  status: string
-  message: string
-}
-
 export function MainScreen() {
   const rpcRef = useRef<IpcRpcClient | null>(null)
   if (!rpcRef.current) {
@@ -130,14 +122,7 @@ export function MainScreen() {
   const [backendReloadVersion, setBackendReloadVersion] = useState(0)
   const [isProcessing, setIsProcessing] = useState(false)
   const [taskProgressState, setTaskProgressState] = useState<TaskProgressState>({ status: 'idle' })
-  const [toolRunning, setToolRunning] = useState(false)
   const [backendInstalled, setBackendInstalled] = useState<boolean | null>(null)
-  const [agentStatus, setAgentStatus] = useState<AgentStatusState>({
-    ready: false,
-    status: 'starting',
-    message: 'AI助手正在启动，请稍等...',
-  })
-
   const launcherApi = useMemo(() => window.App.launcher, [])
   const appUpdater = useMemo(() => window.App.appUpdater, [])
 
@@ -166,110 +151,6 @@ export function MainScreen() {
     },
     [],
   )
-
-  const homeConversation = useHomeConversation({
-    rpcClient,
-    sessionId,
-    rpcState,
-    agentReady: agentStatus.ready,
-  })
-  const {
-    messages,
-    input,
-    setInput,
-    attachments,
-    handlePickImage,
-    removeAttachment,
-    handleSend,
-    handleStop,
-    isConversationPending,
-    currentStatus,
-  } = homeConversation
-
-  useEffect(() => {
-    const off = rpcClient.on('notification', (n) => {
-      if (n.method === 'event.agent.status') {
-        const params = n.params as Partial<AgentStatusState> | undefined
-        setAgentStatus({
-          ready: Boolean(params?.ready),
-          status: typeof params?.status === 'string' ? params.status : 'starting',
-          message:
-            typeof params?.message === 'string' && params.message
-              ? params.message
-              : (params?.ready ? '' : 'AI助手正在启动，请稍等...'),
-        })
-        return
-      }
-      if (n.method !== 'event.run.status') return
-      const params = n.params as { source?: string; phase?: string } | undefined
-      if (params?.source !== 'agent') return
-      const phase = params?.phase ?? ''
-      if (phase === 'started' || phase === 'stopping') setToolRunning(true)
-      else if (phase === 'completed' || phase === 'cancelled' || phase === 'error') setToolRunning(false)
-    })
-    return () => off()
-  }, [rpcClient])
-
-  useEffect(() => {
-    if (rpcState !== 'open') {
-      setAgentStatus({
-        ready: false,
-        status: 'starting',
-        message: 'AI助手正在启动，请稍等...',
-      })
-      return
-    }
-    let active = true
-    rpcClient
-      .sendRequest<AgentStatusState>('agent.status', {})
-      .then((status) => {
-        if (!active) return
-        setAgentStatus({
-          ready: Boolean(status?.ready),
-          status: typeof status?.status === 'string' ? status.status : 'starting',
-          message:
-            typeof status?.message === 'string' && status.message
-              ? status.message
-              : (status?.ready ? '' : 'AI助手正在启动，请稍等...'),
-        })
-      })
-      .catch(() => {
-        if (!active) return
-        setAgentStatus({
-          ready: false,
-          status: 'starting',
-          message: 'AI助手正在启动，请稍等...',
-        })
-      })
-    return () => {
-      active = false
-    }
-  }, [rpcClient, rpcState])
-
-  useEffect(() => {
-    window.App.conversation.pushState({
-      messages,
-      rpcState,
-      sessionId,
-      toolRunning,
-      conversationPending: isConversationPending,
-      currentStatus,
-    })
-  }, [currentStatus, isConversationPending, messages, rpcState, sessionId, toolRunning])
-
-  useEffect(() => {
-    const off = window.App.conversation.onRunSend((payload: ConversationSendPayload) => {
-      handleSend(payload)
-    })
-    return () => off()
-  }, [handleSend])
-
-  useEffect(() => {
-    const off = window.App.conversation.onRunStop(() => {
-      handleStop()
-    })
-    return () => off()
-  }, [handleStop])
 
   const applyAuthState = useCallback(
     (state: { user: { username?: string; avatar?: string; is_vip?: boolean; vip_expiry_data?: string } } | null) => {
@@ -533,22 +414,7 @@ export function MainScreen() {
       case 'home':
       default:
         return (
-          <HomePage
-            messages={messages}
-            input={input}
-            setInput={setInput}
-            attachments={attachments}
-            handlePickImage={handlePickImage}
-            removeAttachment={removeAttachment}
-            handleSend={handleSend}
-            handleStop={handleStop}
-            isConversationPending={isConversationPending}
-            currentStatus={currentStatus}
-            rpcState={rpcState}
-            sessionId={sessionId}
-            agentReady={agentStatus.ready}
-            agentMessage={agentStatus.message}
-          />
+          <HomePage rpcClient={rpcClient} sessionId={sessionId} rpcState={rpcState} />
         )
     }
   }
@@ -581,14 +447,6 @@ export function MainScreen() {
           </div>
         </div>
         <div className="app-no-drag flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => window.App?.overlay?.show?.()}
-            className="flex items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-3 py-1 text-xs text-slate-500 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-          >
-            <CircleDot className="size-3" />
-            对话小窗
-          </button>
           <SettingsDialog
             displayVersion={displayVersion}
             updateState={updateState}

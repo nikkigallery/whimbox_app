@@ -13,16 +13,6 @@ declare global {
         toggleMaximize: () => Promise<boolean>
         close: () => Promise<void>
       }
-      overlay?: {
-        setIgnoreMouseEvents: (ignore: boolean) => Promise<void>
-        setPosition: (x: number, y: number) => Promise<void>
-        getBounds: () => Promise<{ x: number; y: number; width: number; height: number }>
-        setBounds: (x: number, y: number, width: number, height: number) => Promise<void>
-        setBoundsNoSave: (x: number, y: number, width: number, height: number) => Promise<void>
-        hide: () => Promise<void>
-        show: () => Promise<void>
-        addShownAsBallListener: (callback: () => void) => () => void
-      }
       videoOverlay?: {
         setIgnoreMouseEvents: (ignore: boolean) => Promise<void>
         show: () => Promise<void>
@@ -81,50 +71,8 @@ declare global {
         open: (region: 'cn' | 'oversea') => Promise<unknown>
         clear: (region: 'cn' | 'oversea') => Promise<unknown>
       }
-      conversation: {
-        getState: () => Promise<{
-          messages: Array<{
-            id: string
-            role: 'user' | 'assistant' | 'system'
-            content: string
-            attachments?: Array<{ type: 'image_file'; path: string; previewUrl?: string }>
-            pending?: boolean
-            title?: string
-            blocks?: Array<{ type: 'text' | 'log'; content: string; title?: string }>
-          }>
-          rpcState?: 'idle' | 'connecting' | 'open' | 'closed' | 'error'
-          sessionId?: string | null
-          toolRunning?: boolean
-          conversationPending?: boolean
-          currentStatus?: string
-        }>
-        pushState: (payload: {
-          messages: unknown[]
-          rpcState?: 'idle' | 'connecting' | 'open' | 'closed' | 'error'
-          sessionId?: string | null
-          toolRunning?: boolean
-          conversationPending?: boolean
-          currentStatus?: string
-        }) => void
-        send: (payload: {
-          text?: string
-          attachments?: Array<{ type: 'image_file'; path: string; previewUrl?: string }>
-        }) => void
-        stop: () => void
-        onState: (callback: (data: {
-          messages: unknown[]
-          rpcState?: 'idle' | 'connecting' | 'open' | 'closed' | 'error'
-          sessionId?: string | null
-          toolRunning?: boolean
-          conversationPending?: boolean
-          currentStatus?: string
-        }) => void) => () => void
-        onRunSend: (callback: (payload: {
-          text?: string
-          attachments?: Array<{ type: 'image_file'; path: string; previewUrl?: string }>
-        }) => void) => () => void
-        onRunStop: (callback: () => void) => () => void
-      }
+      toolbar: { get(): Promise<string>; onLine(cb: (line: string) => void): () => void }
+      journal: { accounts(): Promise<{uids:string[]; problems:Record<string,string>}>; logout(uid:string):Promise<void>; onChanged(cb:()=>void):()=>void; refresh(uid:string): Promise<boolean>; login(uid?:string, region?:"cn"|"oversea"): Promise<{uid: string}> }
       launcher: {
         openExternal: (url: string) => Promise<{
           success: boolean
@@ -199,7 +147,6 @@ declare global {
         getScriptsMetadata: () => Promise<Record<string, { md5: string; scriptId?: number }> | null>
         openScriptsFolder: () => Promise<void>
         openLogsFolder: () => Promise<void>
-        openAgentWorkspaceFolder: () => Promise<string>
         onTaskProgress: (
           callback: (data: {
             status: string

@@ -4,7 +4,8 @@ import log from 'electron-log/main.js'
 
 import { RpcClient } from './rpc-client'
 import { backendManager } from './backend-manager'
-import { forceShowOverlay, setOverlayIgnoreMouseEvents, showOverlayOnToolStart } from '../windows/overlay'
+import { setVideoOverlayIgnoreMouseEvents } from '../windows/video-overlay'
+import { stopToolbar, startToolbar, toolbarLog } from '../windows/overlay'
 
 let initialized = false
 const rpcClient = new RpcClient()
@@ -55,6 +56,8 @@ export function registerRpcBridge() {
 
   rpcClient.on('state', (payload) => {
     if (payload.state !== 'open') {
+      setVideoOverlayIgnoreMouseEvents(false)
+      stopToolbar()
       currentSessionId = null
       broadcast('rpc:session-id', null)
     }
@@ -83,26 +86,22 @@ export function registerRpcBridge() {
       }
       return
     }
-    if (payload.method === 'event.overlay.show') {
-      forceShowOverlay()
-      return
+    if (payload.method === 'event.run.log') {
+      const p = payload.params as {run_id?: string; message?: string; raw_message?: string} | undefined
+      if (p?.run_id) toolbarLog(p.run_id, p.raw_message || p.message || '')
     }
     if (payload.method === 'event.run.status') {
       const params = payload.params as {
         source?: string
         phase?: string
-        tool_call_id?: string
+        run_id?: string
         ui_behavior?: string
       } | undefined
       const source = params?.source ?? ''
-      if (source !== 'agent' && source !== 'task' && source !== 'background') return
+      if (source !== 'task' && source !== 'background') return
       const phase = params?.phase ?? ''
       const usesGameOverlay = params?.ui_behavior === 'game_overlay'
-      const hasAgentToolCall = source === 'agent' && typeof params?.tool_call_id === 'string' && params.tool_call_id.length > 0
-      const shouldAutoShow =
-        usesGameOverlay
-        && ((source === 'agent' && phase === 'started' && hasAgentToolCall)
-          || (source !== 'agent' && phase === 'started'))
+      const shouldAutoShow = usesGameOverlay && phase === 'started'
       if (shouldAutoShow) {
         if (
           mainWindowForTaskStart &&
@@ -112,12 +111,11 @@ export function registerRpcBridge() {
         ) {
           mainWindowForTaskStart.minimize()
         }
-        setOverlayIgnoreMouseEvents(true)
-        showOverlayOnToolStart()
-      } else if (usesGameOverlay && phase === 'stopping') {
-        setOverlayIgnoreMouseEvents(false)
-      } else if (usesGameOverlay && (phase === 'completed' || phase === 'cancelled' || phase === 'error')) {
-        setOverlayIgnoreMouseEvents(false)
+        setVideoOverlayIgnoreMouseEvents(true)
+        startToolbar(params?.run_id || source)
+      } else if (usesGameOverlay && ['completed', 'cancelled', 'error'].includes(phase)) {
+        setVideoOverlayIgnoreMouseEvents(false)
+        stopToolbar(params?.run_id || source)
       }
     }
   })

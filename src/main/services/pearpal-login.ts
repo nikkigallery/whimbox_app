@@ -2,16 +2,21 @@ import {
   app,
   BrowserWindow,
   ipcMain,
+  safeStorage,
   session,
   type WebContents,
 } from 'electron'
 import log from 'electron-log/main.js'
+import Store from 'electron-store'
+import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { registerExternallyManagedNavigationSession } from 'lib/electron-app/security/navigation-policy'
 
-import { sendRpcRequest } from './rpc-bridge'
+import { waitForRpcConnected, sendRpcRequest } from './rpc-bridge'
+
+import { syncJournalAccount, isJournalAuthFailure, SYNC_INTERVAL_MS, KEEPALIVE_RETRY_MS } from './journal-sync-policy'
 
 const STORAGE_POLL_INTERVAL_MS = 400
 
@@ -45,6 +50,7 @@ type PearPalLoginStorage = {
   momoNid: string
 }
 
+let journalWindow: BrowserWindow | null = null
 let loginWindowRef: BrowserWindow | null = null
 let loginPromise: Promise<unknown> | null = null
 let loginRegion: PearPalRegion | null = null
@@ -287,7 +293,228 @@ async function clearLoginInformation(regionValue: unknown) {
   return sendRpcRequest('map_mask.clear_pearpal_login', { region })
 }
 
+type VerifiedSession = {credentials: PearPalLoginStorage; lastVerified: number}
+type StoredSession = {encrypted: string; lastVerified: number}
+const profiles = new Store<{
+  accounts: Record<string,string>; verified: Record<string,StoredSession>
+}>({name:'journal-accounts', defaults:{accounts:{}, verified:{}}})
+const memory = new Map<string, VerifiedSession>()
+const retryAfter = new Map<string, number>()
+const problems: Record<string,string> = {}
+let interval: ReturnType<typeof setInterval> | undefined
+let active = false
+let sweeping = false
+const jobs = new Map<string,Promise<void>>()
+const hidden = new Set<BrowserWindow>()
+function detail(error: unknown) {
+  return String((error as {data?:{detail?:string}})?.data?.detail || (error instanceof Error ? error.message : '手账同步暂时失败'))
+}
+
+// Partition IDs are unique to one login. Never store plaintext credentials
+// in electron-store or send them to the dashboard renderer.
+function remember(partition: string, credentials: PearPalLoginStorage) {
+  const lastVerified = Date.now()
+  memory.set(partition, {credentials, lastVerified})
+  if (safeStorage.isEncryptionAvailable()) {
+    const encrypted = safeStorage.encryptString(JSON.stringify(credentials)).toString('base64')
+    profiles.set('verified',{...profiles.get('verified'), [partition]: {encrypted, lastVerified}})
+  }
+  retryAfter.delete(partition)
+}
+function recall(partition: string): VerifiedSession | undefined {
+  const entry = memory.get(partition)
+  if (entry) return entry
+  const saved = profiles.get('verified')[partition]
+  if (!saved || !safeStorage.isEncryptionAvailable()) return
+  try {
+    const credentials = JSON.parse(safeStorage.decryptString(Buffer.from(saved.encrypted, 'base64')))
+    if (typeof credentials?.momoToken !== 'string' || typeof credentials?.momoNid !== 'string') return
+    const decoded = {credentials, lastVerified: saved.lastVerified || 0}
+    memory.set(partition, decoded)
+    return decoded
+  } catch { return undefined } // Migrate/recover using this partition's own browser session.
+}
+function forget(partition: string) {
+  memory.delete(partition)
+  retryAfter.delete(partition)
+  const saved = {...profiles.get('verified')}
+  delete saved[partition]
+  profiles.set('verified',saved)
+}
+
+function journalRegion(id: string): PearPalRegion { return id.startsWith('oversea:') ? 'oversea' : 'cn' }
+function journalMethod(region: PearPalRegion) { return region === 'cn' ? 'dashboard.sync' : 'dashboard.sync_oversea' }
+
+function syncWith(uid: string, value: PearPalLoginStorage) {
+  return sendRpcRequest(journalMethod(journalRegion(uid)),{momo_token:value.momoToken,momo_nid:value.momoNid,expected_uid:uid})
+}
+async function keepAlive(uid: string, partition: string) {
+  const config = LOGIN_CONFIGS[journalRegion(uid)]
+  const win = new BrowserWindow({show:false, skipTaskbar:true, webPreferences:{
+    ...loginWebPreferences(partition), backgroundThrottling:false }})
+  hidden.add(win)
+  const deadline = setTimeout(()=>{ if (!win.isDestroyed()) win.destroy() }, 35_000)
+  try {
+    win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+    await win.loadURL(config.url).catch(() => { throw new Error('暂时无法连接美鸭梨，下次将自动重试') })
+    // Give the official map time to refresh its own Local Storage after load.
+    await new Promise(resolve=>setTimeout(resolve,6000))
+    const until = Date.now() + 18_000
+    let last: string | undefined
+    do {
+      if (!active || profiles.get('accounts')[uid] !== partition) return
+      if (win.isDestroyed()) throw new Error('美鸭梨会话保活超时，下次将自动重试')
+      if (isLoginPage(win.webContents, config.host)) {
+        const v = await win.webContents.executeJavaScript(readLoginStorageScript(config.host)) as PearPalLoginStorage|null
+        const pair = v && JSON.stringify([v.momoToken,v.momoNid])
+        if (v?.momoToken && v.momoNid && pair && pair !== last) {
+          last = pair
+          try {
+            await syncWith(uid,v)
+            if (active && profiles.get('accounts')[uid] === partition) remember(partition,v)
+            return
+          } catch (error) {
+            if (!isJournalAuthFailure(error)) throw error
+          }
+        }
+      }
+      await new Promise(resolve=>setTimeout(resolve,800))
+    } while (Date.now()<until)
+    throw new Error('美鸭梨会话未能自动续期，请重新登录')
+  } finally {
+    clearTimeout(deadline); hidden.delete(win); if (!win.isDestroyed()) win.destroy()
+  }
+}
+async function backgroundSync(uid: string, partition: string) {
+  const cached = recall(partition)
+  await syncJournalAccount(cached, retryAfter.get(partition) || 0, async () => {
+    await syncWith(uid, cached!.credentials)
+  }, async () => {
+    try { await keepAlive(uid, partition) }
+    catch (error) { retryAfter.set(partition, Date.now() + KEEPALIVE_RETRY_MS); throw error }
+  })
+  delete problems[uid]
+}
 export function registerPearPalLoginIpc(parent: BrowserWindow) {
+  active = true
+  const changed = () => { if (!parent.isDestroyed()) parent.webContents.send('journal:changed') }
+  const sweep = async () => {
+    if (sweeping || !active) return
+    sweeping = true
+    try {
+      if (!await waitForRpcConnected(60000)) return
+      for (const [uid, partition] of Object.entries(profiles.get('accounts'))) {
+        if (!active || jobs.has(uid) || profiles.get('accounts')[uid] !== partition) continue
+        const job = backgroundSync(uid,partition).catch(e=>{problems[uid]=detail(e)}).finally(changed)
+        jobs.set(uid,job); await job; jobs.delete(uid)
+      }
+    } finally { sweeping=false }
+  }
+  void sweep()
+  interval=setInterval(()=>void sweep(),SYNC_INTERVAL_MS)
+  ipcMain.handle('journal:accounts',()=>({uids:Object.keys(profiles.get('accounts')),problems}))
+  ipcMain.handle('journal:logout',async (_,uid:string)=>{
+    if (!/^(?:oversea:)?\d{6,12}$/.test(uid)) throw new Error('无效的角色编号')
+    const accounts={...profiles.get('accounts')}, partition=accounts[uid]
+    delete accounts[uid]; profiles.set('accounts',accounts)
+    await jobs.get(uid)
+    if (partition) { forget(partition); await session.fromPartition(partition).clearStorageData() }
+    delete problems[uid]
+    await sendRpcRequest('dashboard.logout',{uid}); changed()
+  })
+  ipcMain.handle('journal:refresh', async (_, uid: string) => {
+    if (typeof uid !== 'string' || !/^(?:oversea:)?\d{6,12}$/.test(uid)) throw new Error('无效的角色编号')
+    const partition = profiles.get('accounts')[uid]
+    if (!partition) throw new Error('该账号已退出，请重新选择')
+    // Serialize with automatic sync and logout; this action itself never opens a window.
+    while (jobs.has(uid)) await jobs.get(uid)
+    if (profiles.get('accounts')[uid] !== partition) throw new Error('账号状态已改变')
+    let ok = false
+    const job = (async () => {
+      const saved = recall(partition)
+      if (saved) {
+        await syncWith(uid, saved.credentials)
+      } else {
+        // Older profiles can still have valid credentials in their browser partition.
+        await keepAlive(uid, partition)
+      }
+      delete problems[uid]
+      ok = true
+    })().catch(e => { problems[uid] = detail(e) })
+    jobs.set(uid, job)
+    try { await job } finally { jobs.delete(uid); changed() }
+    if (profiles.get('accounts')[uid] !== partition) throw new Error('账号状态已改变')
+    return ok
+  })
+  ipcMain.handle('journal:login', async (_, expectedUid?:string, regionChoice?:unknown) => {
+    if (expectedUid !== undefined && (typeof expectedUid !== 'string' || !/^(?:oversea:)?\d{6,12}$/.test(expectedUid))) throw new Error('无效的角色编号')
+    if (journalWindow && !journalWindow.isDestroyed()) {
+      journalWindow.focus()
+      throw new Error('请先完成已打开的手账同步')
+    }
+    const partition = 'persist:whimbox-journal-' + randomUUID()
+    let keep = false
+    const region = expectedUid ? journalRegion(expectedUid) : parseRegion(regionChoice)
+    const config = LOGIN_CONFIGS[region]
+    const win = new BrowserWindow({ parent, width: 1040, height: 760, autoHideMenuBar: true,
+      title: '美鸭梨手账 · 登录并同步游戏数据后将自动关闭', webPreferences: loginWebPreferences(partition) })
+    journalWindow = win
+    win.on('page-title-updated', event => event.preventDefault())
+    configureNavigation(win.webContents, win, partition)
+    try {
+      const {credentials, result} = await new Promise<{
+        credentials: PearPalLoginStorage; result: {uid:string}
+      }>((resolve, reject) => {
+        let pending = false
+        let closing = false
+        let nextAttempt = 0
+        const check = async () => {
+          if (pending || win.isDestroyed() || !isLoginPage(win.webContents, config.host) || Date.now() < nextAttempt) return
+          pending = true
+          try {
+            const value = await win.webContents.executeJavaScript(readLoginStorageScript(config.host)) as PearPalLoginStorage | null
+            if (!value?.momoToken || !value.momoNid || win.isDestroyed()) return
+            nextAttempt = Date.now() + 10_000
+            win.setTitle('美鸭梨手账 · 正在确认角色并同步看板…')
+            const result = await sendRpcRequest<{uid:string}>(journalMethod(region), {momo_token:value.momoToken,momo_nid:value.momoNid,expected_uid:expectedUid})
+            if (win.isDestroyed()) return
+            resolve({credentials:value,result})
+            win.destroy()
+          } catch (error) {
+            if (!win.isDestroyed()) win.setTitle('美鸭梨手账 · ' + detail(error))
+          } finally {
+            pending = false
+            if (closing && !win.isDestroyed()) win.destroy()
+          }
+        }
+        // Let an outstanding verification finish before accepting a manual close.
+        win.on('close', event => { if (pending) { closing = true; event.preventDefault() } })
+        const poll = setInterval(()=>void check(), 800)
+        win.once('closed', () => {
+          clearInterval(poll)
+          journalWindow = null
+          reject(new Error('已取消美鸭梨手账同步'))
+        })
+        void win.loadURL('https://' + config.host + '/tools/journal').catch(() => {
+          reject(new Error('无法打开美鸭梨手账，请检查网络'))
+          if (!win.isDestroyed()) win.destroy()
+        })
+      })
+      const old = profiles.get('accounts')[result.uid]
+      await jobs.get(result.uid)
+      remember(partition,credentials)
+      profiles.set('accounts',{...profiles.get('accounts'),[result.uid]:partition})
+      keep = true
+      if (old && old!==partition) { forget(old); await session.fromPartition(old).clearStorageData() }
+      delete problems[result.uid]; changed(); return result
+    } catch (error) {
+      if (error instanceof Error) throw error
+      const detail = (error as { data?: { detail?: unknown } })?.data?.detail
+      throw new Error(typeof detail === 'string' ? detail : '手账同步失败，请重新登录并同步游戏数据')
+    } finally {
+      if (!keep) await session.fromPartition(partition).clearStorageData().catch(() => {})
+    }
+  })
   ipcMain.handle('pearpal-login:open', (_event, region) =>
     openAndAuthenticate(parent, region)
   )
@@ -297,6 +524,11 @@ export function registerPearPalLoginIpc(parent: BrowserWindow) {
 }
 
 export function unregisterPearPalLoginIpc() {
+  active=false; clearInterval(interval)
+  for (const win of hidden) if (!win.isDestroyed()) win.destroy()
+  ipcMain.removeHandler("journal:accounts"); ipcMain.removeHandler("journal:logout")
+  ipcMain.removeHandler("journal:refresh"); ipcMain.removeHandler("journal:login")
+  journalWindow?.destroy()
   ipcMain.removeHandler('pearpal-login:open')
   ipcMain.removeHandler('pearpal-login:clear')
   const window = loginWindowRef

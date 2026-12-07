@@ -1,193 +1,467 @@
-import { useEffect, useRef } from "react"
-import type { ComponentType } from "react"
-import { useActivate } from "react-activation"
+import { dailyHistory } from 'renderer/lib/daily-history'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ScrollCenterLayout } from 'renderer/components/scroll-center-layout'
+import {
+  JournalSparkles,
+  type SparkleSuit,
+} from 'renderer/components/journal-sparkles'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from 'renderer/components/ui/select'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from 'renderer/components/ui/dialog'
+import { CalendarCheck, RefreshCw, Globe2, Flower2 } from 'lucide-react'
+import { Button } from 'renderer/components/ui/button'
+import type { IpcRpcClient } from 'renderer/lib/ipc-rpc'
+import { toast } from 'sonner'
 
-import { Gift, ImagePlus, Send, Square, X } from "lucide-react"
+type Role = {
+  accountKey?: string
+  wishTimezone?: string
+  uid: string
+  avatar?: string
+  digStatus?: string
+  dig?: number | null
+  name: string
+  clothes: number | null
+  sparkles: number | null
+  energy: number | null
+  wishes: number | null
+  asOf: number | null
+  synced: string
+}
+const accountKey = (role: Role) => role.accountKey || role.uid
 
-import { ConversationPanel } from "renderer/components/conversation-panel"
-import type { ConversationSendPayload, UiAttachment, UiMessage } from "renderer/hooks/use-home-conversation"
-import { cn } from "renderer/lib/utils"
-
-type QuickAction = {
-  icon: ComponentType<{ className?: string }>
-  title: string
+function displayWishes(role?: Role) {
+  if (!role?.wishTimezone || !role.asOf || role.wishes == null)
+    return role?.wishes
+  const clock = new Intl.DateTimeFormat('en-CA', {
+    timeZone: role.wishTimezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  })
+  const local = (at: number) => {
+    const fields = Object.fromEntries(
+      clock.formatToParts(at).map(p => [p.type, p.value])
+    )
+    return fields.year + fields.month + fields.day + fields.hour
+  }
+  const now = local(Date.now()),
+    reset = now.slice(0, 8) + '04'
+  return local(role.asOf * 1000) < reset && now >= reset ? 0 : role.wishes
 }
 
-type HomePageProps = {
-  messages: UiMessage[]
-  input: string
-  setInput: (v: string) => void
-  attachments: UiAttachment[]
-  handlePickImage: () => void
-  removeAttachment: (path: string) => void
-  handleSend: (override?: string | ConversationSendPayload) => void
-  handleStop: () => void
-  isConversationPending: boolean
-  currentStatus: string
+type Model = {
+  roles: Role[]
+  day: string
+  completed: Record<string, string[]>
+  failed?: Record<string, string[]>
+  busy: boolean
+}
+type Props = {
+  rpcClient: IpcRpcClient
   rpcState: string
   sessionId: string | null
-  agentReady: boolean
-  agentMessage: string
 }
+const panel =
+  'rounded-2xl border border-slate-200/70 bg-white p-5 dark:border-slate-700 dark:bg-slate-900'
+const selectionKey = 'dashboard.viewed-account'
 
-export function HomePage({
-  messages,
-  input,
-  setInput,
-  attachments,
-  handlePickImage,
-  removeAttachment,
-  handleSend,
-  handleStop,
-  isConversationPending,
-  currentStatus,
-  rpcState,
-  sessionId,
-  agentReady,
-  agentMessage,
-}: HomePageProps) {
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-
-  const hasConversation = messages.length > 0
-  const isAgentStarting = rpcState === "open" && sessionId && !agentReady
-  const isSendDisabled = (!input.trim() && attachments.length === 0) || rpcState !== "open" || !sessionId || !agentReady
-  const isInputDisabled = isConversationPending || rpcState !== "open" || !sessionId || !agentReady
-  const inputPlaceholder =
-    currentStatus ||
-    (rpcState === "open"
-      ? (isAgentStarting ? agentMessage || "AI助手正在启动，请稍等..." : "请输入内容...")
-      : "奇想盒后端异常，无法发送消息")
-
-  useEffect(() => {
-    if (!isConversationPending && rpcState === "open" && sessionId && agentReady) {
-      textareaRef.current?.focus()
-    }
-  }, [agentReady, isConversationPending, rpcState, sessionId])
-
-  useActivate(() => {
-    const raf = window.requestAnimationFrame(() => {
-      if (!isInputDisabled) {
-        textareaRef.current?.focus()
+export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
+  const [data, setData] = useState<Model | null>(null)
+  const [selected, select] = useState(
+    () => localStorage.getItem(selectionKey) || ''
+  )
+  const [regionPicker, setRegionPicker] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState('')
+  const [accounts, setAccounts] = useState<{
+    uids: string[]
+    problems: Record<string, string>
+  }>({ uids: [], problems: {} })
+  const [detail, setDetail] = useState<{
+    uid: string
+    suits: SparkleSuit[]
+  } | null>(null)
+  const serial = useRef(0)
+  const refresh = useCallback(async () => {
+    const ticket = ++serial.current
+    try {
+      const [next, auth] = await Promise.all([
+        rpcClient.sendRequest<Model>('dashboard.get', {}),
+        window.App.journal.accounts(),
+      ])
+      if (ticket === serial.current) {
+        setData(next)
+        setAccounts(auth)
+        setError('')
       }
+    } catch {
+      if (ticket === serial.current)
+        setError('未能读取看板，请确认后端已更新并正在运行。')
+    }
+  }, [rpcClient])
+  useEffect(() => {
+    if (rpcState !== 'open') return
+    void refresh()
+    const offJournal = window.App.journal.onChanged(refresh)
+    const off = rpcClient.on('notification', n => {
+      if (
+        n.method === 'event.run.status' ||
+        n.method === 'event.dashboard.changed'
+      )
+        void refresh()
     })
-    return () => window.cancelAnimationFrame(raf)
-  })
-
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, 60000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      ++serial.current
+      offJournal()
+      off()
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [rpcClient, rpcState, refresh])
+  const choose = (id: string) => {
+    select(id)
+    localStorage.setItem(selectionKey, id)
+  }
+  const ids = [
+    ...new Set([
+      ...accounts.uids,
+      ...(data?.roles.map(accountKey) || []),
+      ...(accounts.uids.length === 1
+        ? []
+        : Object.keys({ ...data?.completed, ...data?.failed })
+      ).filter(uid => !data?.roles.some(r => r.uid === uid)),
+    ]),
+  ]
+  const current = ids.includes(selected) ? selected : ids[0] || ''
+  const signedIn = accounts.uids.includes(current)
+  const role = data?.roles.find(r => accountKey(r) === current)
+  useEffect(() => {
+    let alive = true
+    if (role && rpcState === 'open')
+      rpcClient
+        .sendRequest<SparkleSuit[]>('dashboard.sparkles', { uid: current })
+        .then(suits => {
+          if (alive) setDetail({ uid: current, suits })
+        })
+        .catch(() => {
+          if (alive) setDetail(null)
+        })
+    return () => {
+      alive = false
+    }
+  }, [current, role?.synced, rpcState, rpcClient])
+  const logout = async () => {
+    setLoading(true)
+    try {
+      await window.App.journal.logout(current)
+      await refresh()
+      toast.success('已退出该账号，保留本地任务记录')
+    } catch {
+      toast.error('退出失败，请重试')
+    } finally {
+      setLoading(false)
+    }
+  }
+  const nameOf = (id: string) => {
+    const r = data?.roles.find(r => accountKey(r) === id)
+    return r
+      ? r.name !== r.uid
+        ? r.name
+        : '搭配师'
+      : id.startsWith('local:')
+        ? id.slice(6)
+        : '本地账号'
+  }
+  const sync = async (refreshUid?: string, region?: 'cn' | 'oversea') => {
+    if (!refreshUid && !region) {
+      setRegionPicker(true)
+      return
+    }
+    setLoading(true)
+    try {
+      if (!refreshUid || !(await window.App.journal.refresh(refreshUid))) {
+        const { uid } = await window.App.journal.login(refreshUid, region)
+        choose(uid)
+      }
+      await refresh()
+      toast.success('已保存该角色的手账快照')
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : '手账同步失败，请重新登录并同步游戏数据'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+  const run = async () => {
+    if (!sessionId || starting) return
+    setStarting(true)
+    try {
+      await rpcClient.sendRequest('task.run', {
+        session_id: sessionId,
+        tool_id: 'nikki.all_in_one',
+        input: {},
+      })
+      await refresh()
+    } catch {
+      toast.error('无法启动一条龙，请确认后端已连接且没有其他任务正在运行。')
+    } finally {
+      setStarting(false)
+    }
+  }
+  const { tasks, failed } = dailyHistory(
+    data?.completed,
+    data?.failed,
+    accounts.uids,
+    current,
+    role?.uid
+  )
+  const unlinked = ids.filter(id => id.startsWith('local:') && id !== current)
+  const wishes = displayWishes(role)
+  const minutes = (350 - (role?.energy ?? 350)) * 5
+  const recovery =
+    minutes > 0
+      ? '剩余' +
+        Math.floor(minutes / 60) +
+        ':' +
+        String(minutes % 60).padStart(2, '0') +
+        '恢复满格！'
+      : '已恢复满格'
+  const rows = [
+    ['体力', role?.energy, '/ 350', recovery],
+    ['朝夕心愿', wishes, '/ 500', wishes === 500 ? '已完成' : '未完成'],
+    ['美鸭梨挖掘', role?.dig, '/ 4', role?.digStatus],
+  ] as const
   return (
-    <div className="flex flex-1 flex-col min-h-0">
-      <div
-        className={cn(
-          "flex flex-1 flex-col min-h-0 px-10",
-          hasConversation ? "justify-start gap-6 py-8" : "items-center justify-center gap-6 py-8"
-        )}
-      >
-        {!hasConversation ? (
-          <>
-            <div className="flex flex-col items-center gap-4">
-              <div className="flex size-20 items-center justify-center rounded-3xl bg-pink-100 text-pink-400 dark:bg-pink-500/20 dark:text-pink-300">
-                <Gift className="size-10" />
-              </div>
-              <p className="text-sm text-slate-400 dark:text-slate-400">
-                你好，我是奇想盒
-              </p>
-              <h1 className="text-xl font-semibold text-slate-700 dark:text-slate-100">
-                今天需要我帮你做点什么吗？
-              </h1>
-            </div>
-          </>
-        ) : null}
-
-        {hasConversation ? (
-          <div className="flex w-full max-w-4xl flex-1 min-h-0 mx-auto">
-            <ConversationPanel messages={messages} />
+    <ScrollCenterLayout innerClassName="flex max-w-5xl flex-col gap-5 px-8 py-7">
+      <Dialog open={regionPicker} onOpenChange={setRegionPicker}>
+        <DialogContent className="max-w-sm rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle>登录美鸭梨</DialogTitle>
+            <DialogDescription>选择游戏账号所在的区服</DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                { id: 'cn', label: '国服 / B服', Icon: Flower2 },
+                { id: 'oversea', label: '国际服', Icon: Globe2 },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <Button
+                key={id}
+                variant="outline"
+                className="h-auto flex-col gap-2 rounded-xl py-4 hover:border-pink-400"
+                onClick={() => {
+                  setRegionPicker(false)
+                  void sync(undefined, id)
+                }}
+              >
+                <Icon className="size-5 text-pink-400" aria-hidden="true" />
+                {label}
+              </Button>
+            ))}
           </div>
-        ) : null}
-      </div>
-
-      <div className="border-t border-slate-100 bg-white px-3 pt-3 pb-6 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-end gap-4 rounded-2xl border border-slate-100 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex-1">
-            {attachments.length > 0 ? (
-              <div className="mb-3 flex flex-wrap gap-2">
-                {attachments.map((attachment) => (
-                  <div
-                    key={attachment.path}
-                    className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800"
-                  >
-                    {attachment.previewUrl ? (
-                      <img
-                        src={attachment.previewUrl}
-                        alt="已选择图片"
-                        className="h-20 w-20 rounded-xl object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-slate-100 text-[11px] text-slate-400 dark:bg-slate-700 dark:text-slate-300">
-                        {attachment.loading ? "加载中..." : "不可预览"}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => removeAttachment(attachment.path)}
-                      className="absolute right-1 top-1 rounded-full bg-black/55 p-1 text-white"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={input}
-              disabled={isInputDisabled}
-              placeholder={inputPlaceholder}
-              onChange={(event) => {
-                const target = event.currentTarget
-                setInput(target.value)
-                target.style.height = "auto"
-                target.style.height = `${target.scrollHeight}px`
-              }}
-              onKeyDown={(event) => {
-                if (isConversationPending) return
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault()
-                  handleSend()
-                }
-              }}
-              className="max-h-40 w-full resize-none bg-transparent text-sm text-slate-600 placeholder:text-slate-400 focus:outline-none dark:text-slate-200"
-            />
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onMouseDown={(event) => {
-                event.preventDefault()
-              }}
-              onClick={handlePickImage}
-              disabled={isInputDisabled}
-              className="flex size-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+        </DialogContent>
+      </Dialog>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="mt-1 text-2xl font-bold">奇想盒看板</h1>
+        </div>
+        <div className="ml-auto flex items-center gap-3">
+          <Select
+            value={current || undefined}
+            disabled={!ids.length || loading}
+            onValueChange={v => (v === '__login__' ? void sync() : choose(v))}
+          >
+            <SelectTrigger
+              aria-label="切换看板账号"
+              className="max-w-64 rounded-xl"
             >
-              <ImagePlus className="size-4" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={(event) => {
-                // 避免点击按钮时把焦点从输入框抢走。
-                event.preventDefault()
-              }}
-              onClick={isConversationPending ? handleStop : () => handleSend()}
-              disabled={isConversationPending ? false : isSendDisabled}
-              className={cn(
-                "flex size-9 items-center justify-center rounded-xl text-white shadow transition disabled:cursor-not-allowed disabled:opacity-50",
-                isConversationPending ? "bg-rose-500 hover:bg-rose-600" : "bg-pink-400"
+              <SelectValue placeholder="尚无账号" />
+            </SelectTrigger>
+            <SelectContent>
+              {ids.map(id => (
+                <SelectItem key={id} value={id}>
+                  {nameOf(id)}
+                </SelectItem>
+              ))}
+              {signedIn && (
+                <SelectItem value="__login__">登录其他美鸭梨账号…</SelectItem>
               )}
+            </SelectContent>
+          </Select>
+          <Button
+            className="rounded-xl bg-pink-400 text-white shadow-sm transition hover:bg-pink-500"
+            disabled={
+              !sessionId ||
+              rpcState !== 'open' ||
+              !data ||
+              data.busy ||
+              starting
+            }
+            onClick={run}
+          >
+            {data?.busy ? '任务运行中' : '开始一条龙'}
+          </Button>
+        </div>
+      </header>
+      {(error || rpcState !== 'open') && (
+        <p role="status">
+          {rpcState === 'open' ? error : '正在等待奇想盒后端连接…'}
+        </p>
+      )}
+      <div className={panel}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-pink-100 text-lg font-bold text-pink-700">
+              {role ? (
+                <img
+                  src={
+                    role.avatar ||
+                    'https://assets.papegames.com/nikkiweb/infinitynikki/infinitynikki-map/img/d7ad37bbbb3febf958d8.png'
+                  }
+                  className="size-full object-cover"
+                  alt="角色头像"
+                />
+              ) : (
+                '搭'
+              )}
+            </span>
+            <span>
+              <span className="flex items-center gap-2">
+                <strong>{role?.name || '搭配师'}</strong>
+                {signedIn && (
+                  <Button
+                    aria-label="刷新当前账号"
+                    title="刷新当前账号"
+                    variant="ghost"
+                    className="h-6 w-8 rounded-full bg-pink-50 p-0 text-pink-600"
+                    disabled={loading || rpcState !== 'open'}
+                    onClick={() => void sync(current)}
+                  >
+                    <RefreshCw
+                      className={'size-3.5 ' + (loading ? 'animate-spin' : '')}
+                    />
+                  </Button>
+                )}
+              </span>
+              <small>搭配师编号：{role?.uid || '—'}</small>
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              disabled={loading || rpcState !== 'open'}
+              onClick={signedIn ? logout : () => void sync()}
             >
-              {isConversationPending ? <Square className="size-4" /> : <Send className="size-4" />}
-            </button>
+              {signedIn ? '退出登录' : '登录美鸭梨'}
+            </Button>
           </div>
         </div>
+        {role && !accounts.uids.includes(current) && (
+          <p className="mt-2 text-sm text-amber-600">
+            此账号仅有历史快照，重新登录后可自动同步。
+          </p>
+        )}
+        {accounts.problems[current] && (
+          <p className="mt-2 text-sm text-amber-600">
+            {accounts.problems[current]}（保留上次快照）
+          </p>
+        )}
       </div>
-    </div>
+      <section className={panel}>
+        <h2 className="font-semibold">日常统计</h2>
+        <div className="mt-3 grid grid-cols-3 gap-3">
+          {rows.map(([name, value, unit, status]) => (
+            <div key={name} className={panel}>
+              <p className="text-sm text-slate-500">{name}</p>
+              <p className="mt-2 text-2xl font-semibold">
+                {value ?? '—'}{' '}
+                <small className="text-xs font-normal text-slate-500">
+                  {value != null ? unit : '尚无数据'}
+                </small>
+              </p>
+              {value != null && status && (
+                <p className="mt-1 text-xs text-slate-500">{status}</p>
+              )}
+            </div>
+          ))}
+        </div>
+        <section className="mt-4 border-t pt-4">
+          <h3 className="flex items-center gap-2 font-semibold">
+            <CalendarCheck size={18} />
+            今日一条龙记录{' '}
+            <small className="font-normal text-slate-500">{data?.day}</small>
+          </h3>
+          {tasks.length || failed.length ? (
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {tasks.map(t => (
+                <li
+                  key={t}
+                  className="rounded-full bg-emerald-100 px-3 py-1 text-sm text-emerald-800"
+                >
+                  ✓ {t}
+                </li>
+              ))}
+              {failed.map(t => (
+                <li
+                  key={'failed:' + t}
+                  className="rounded-full bg-red-50 px-3 py-1 text-sm text-red-700"
+                >
+                  未完成 · {t}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-slate-500">
+              今天还没有该账号的执行记录。
+            </p>
+          )}
+          {role &&
+            unlinked.map(id => (
+              <button
+                key={id}
+                className="mt-2 block text-sm text-pink-600 underline"
+                onClick={() => choose(id)}
+              >
+                查看未关联到搭配师编号的记录 · {nameOf(id)}
+              </button>
+            ))}
+        </section>
+      </section>
+      <section className={panel}>
+        <h2 className="font-semibold">服饰统计</h2>
+        <p className="mt-3 text-sm text-slate-500">
+          已拥有服饰：{role?.clothes ?? '—'} 件
+        </p>
+      </section>
+      <section className={panel}>
+        <JournalSparkles
+          key={current}
+          suits={detail?.uid === current ? detail.suits : []}
+        />
+      </section>
+    </ScrollCenterLayout>
   )
 }

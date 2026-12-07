@@ -63,32 +63,6 @@ const API = {
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
     close: () => ipcRenderer.invoke('window:close'),
   },
-  overlay: {
-    setIgnoreMouseEvents: (ignore: boolean) =>
-      ipcRenderer.invoke('overlay:set-ignore-mouse-events', ignore),
-    setPosition: (x: number, y: number) =>
-      ipcRenderer.invoke('overlay:set-position', x, y),
-    getBounds: () =>
-      ipcRenderer.invoke('overlay:get-bounds') as Promise<{
-        x: number
-        y: number
-        width: number
-        height: number
-      }>,
-    setBounds: (x: number, y: number, width: number, height: number) =>
-      ipcRenderer.invoke('overlay:set-bounds', x, y, width, height),
-    setBoundsNoSave: (x: number, y: number, width: number, height: number) =>
-      ipcRenderer.invoke('overlay:set-bounds-no-save', x, y, width, height),
-    hide: () => ipcRenderer.invoke('overlay:hide'),
-    show: () => ipcRenderer.invoke('overlay:show'),
-    addShownAsBallListener: (callback: () => void) => {
-      const listener = () => callback()
-      ipcRenderer.on('overlay:shown-as-ball', listener)
-      return () => {
-        ipcRenderer.removeListener('overlay:shown-as-ball', listener)
-      }
-    },
-  },
   videoOverlay: {
     setIgnoreMouseEvents: (ignore: boolean, options?: { forward?: boolean }) =>
       ipcRenderer.invoke('video-overlay:set-ignore-mouse-events', ignore, options),
@@ -205,79 +179,23 @@ const API = {
     clear: (region: 'cn' | 'oversea') =>
       ipcRenderer.invoke('pearpal-login:clear', region),
   },
-  conversation: {
-    getState: () =>
-      ipcRenderer.invoke('conversation:get-state') as Promise<{
-        messages: Array<{
-          id: string
-          role: 'user' | 'assistant' | 'system'
-          content: string
-          attachments?: Array<{ type: 'image_file'; path: string; previewUrl?: string }>
-          pending?: boolean
-          title?: string
-          blocks?: Array<{ type: 'text' | 'log'; content: string; title?: string }>
-        }>
-        rpcState?: 'idle' | 'connecting' | 'open' | 'closed' | 'error'
-        sessionId?: string | null
-        toolRunning?: boolean
-        conversationPending?: boolean
-        currentStatus?: string
-      }>,
-    pushState: (payload: {
-      messages: unknown[]
-      rpcState?: 'idle' | 'connecting' | 'open' | 'closed' | 'error'
-      sessionId?: string | null
-      toolRunning?: boolean
-      conversationPending?: boolean
-      currentStatus?: string
-    }) => ipcRenderer.send('conversation:push-state', payload),
-    send: (payload: { text?: string; attachments?: Array<{ type: 'image_file'; path: string; previewUrl?: string }> }) =>
-      ipcRenderer.send('conversation:send', payload),
-    stop: () => ipcRenderer.send('conversation:stop'),
-    onState: (
-      callback: (data: {
-        messages: unknown[]
-        rpcState?: 'idle' | 'connecting' | 'open' | 'closed' | 'error'
-        sessionId?: string | null
-        toolRunning?: boolean
-        conversationPending?: boolean
-        currentStatus?: string
-      }) => void,
-    ) => {
-      const listener = (
-        _: Electron.IpcRendererEvent,
-        data: {
-          messages: unknown[]
-          rpcState?: 'idle' | 'connecting' | 'open' | 'closed' | 'error'
-          sessionId?: string | null
-          toolRunning?: boolean
-          conversationPending?: boolean
-          currentStatus?: string
-        },
-      ) => callback(data)
-      ipcRenderer.on('conversation:state', listener)
-      return () => {
-        ipcRenderer.removeListener('conversation:state', listener)
-      }
-    },
-    onRunSend: (callback: (payload: { text?: string; attachments?: Array<{ type: 'image_file'; path: string; previewUrl?: string }> }) => void) => {
-      const listener = (
-        _: Electron.IpcRendererEvent,
-        payload: { text?: string; attachments?: Array<{ type: 'image_file'; path: string; previewUrl?: string }> },
-      ) => callback(payload)
-      ipcRenderer.on('conversation:run-send', listener)
-      return () => {
-        ipcRenderer.removeListener('conversation:run-send', listener)
-      }
-    },
-    onRunStop: (callback: () => void) => {
-      const listener = () => callback()
-      ipcRenderer.on('conversation:run-stop', listener)
-      return () => {
-        ipcRenderer.removeListener('conversation:run-stop', listener)
-      }
+  toolbar: {
+    get: () => ipcRenderer.invoke("toolbar:get") as Promise<string>,
+    onLine: (cb: (value: string) => void) => {
+      const fn = (_: Electron.IpcRendererEvent, line: string) => cb(line)
+      ipcRenderer.on("toolbar:line", fn)
+      return () => { ipcRenderer.removeListener("toolbar:line", fn) }
     },
   },
+  journal: {
+    accounts: () => ipcRenderer.invoke('journal:accounts') as Promise<{uids:string[]; problems:Record<string,string>}>,
+    logout: (uid:string) => ipcRenderer.invoke('journal:logout',uid),
+    onChanged: (cb:()=>void) => {
+      ipcRenderer.on('journal:changed',cb)
+      return ()=>{ipcRenderer.removeListener('journal:changed',cb)}
+    },
+    refresh: (uid:string) => ipcRenderer.invoke("journal:refresh",uid) as Promise<boolean>,
+    login: (uid?:string, region?:"cn"|"oversea") => ipcRenderer.invoke("journal:login",uid,region) as Promise<{uid: string}> },
   launcher: {
     openExternal: (url: string) =>
       ipcRenderer.invoke('launcher:open-external', url) as Promise<{
@@ -350,7 +268,6 @@ const API = {
       >,
     openScriptsFolder: () => ipcRenderer.invoke('launcher:open-scripts-folder'),
     openLogsFolder: () => ipcRenderer.invoke('launcher:open-logs-folder'),
-    openAgentWorkspaceFolder: () => ipcRenderer.invoke('launcher:open-agent-workspace-folder'),
     onTaskProgress: (
       callback: (data: { status: string; title?: string; message?: string; progress?: number; error?: string }) => void,
     ) => {
