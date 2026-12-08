@@ -385,10 +385,14 @@ async function keepAlive(uid: string, partition: string) {
     clearTimeout(deadline); hidden.delete(win); if (!win.isDestroyed()) win.destroy()
   }
 }
-async function backgroundSync(uid: string, partition: string) {
+async function backgroundSync(uid: string, partition: string, changed: () => void) {
   const cached = recall(partition)
   await syncJournalAccount(cached, retryAfter.get(partition) || 0, async () => {
     await syncWith(uid, cached!.credentials)
+    if (problems[uid]) {
+      delete problems[uid]
+      changed() // Clear a stale warning without waiting for the optional browser check.
+    }
   }, async () => {
     try { await keepAlive(uid, partition) }
     catch (error) { retryAfter.set(partition, Date.now() + KEEPALIVE_RETRY_MS); throw error }
@@ -405,7 +409,7 @@ export function registerPearPalLoginIpc(parent: BrowserWindow) {
       if (!await waitForRpcConnected(60000)) return
       for (const [uid, partition] of Object.entries(profiles.get('accounts'))) {
         if (!active || jobs.has(uid) || profiles.get('accounts')[uid] !== partition) continue
-        const job = backgroundSync(uid,partition).catch(e=>{problems[uid]=detail(e)}).finally(changed)
+        const job = backgroundSync(uid,partition,changed).catch(e=>{problems[uid]=detail(e)}).finally(changed)
         jobs.set(uid,job); await job; jobs.delete(uid)
       }
     } finally { sweeping=false }

@@ -1,23 +1,32 @@
 type Steps = Record<string, string[]>
+const unknownAccount = 'local:未识别账号'
 
-// Keep observed game identities on disk. A single bound journal is a display
-// rule, not proof that an unreadable UID belongs to that role.
-export function dailyHistory(
-  completed: Steps = {},
-  failed: Steps = {},
-  bindings: string[],
-  current: string,
-  gameUid = current
+export function groupDailyHistory(
+  completed: Steps = {}, failed: Steps = {}, bindings: string[], snapshots: string[] = []
 ) {
-  const owners = [
-    ...new Set([...Object.keys(completed), ...Object.keys(failed)]),
-  ]
-  const sole = bindings.length === 1 ? bindings[0] : undefined
-  const keys = sole === current ? owners : [gameUid]
-  const successes = new Set(keys.flatMap(k => completed[k] ?? []))
-  const failures = new Set(keys.flatMap(k => failed[k] ?? []))
-  return {
-    tasks: [...successes],
-    failed: [...failures].filter(label => !successes.has(label)),
+  const journals = new Set([...bindings, ...snapshots])
+  const owners = new Set([...Object.keys(completed), ...Object.keys(failed)])
+  // OCR records bare UIDs even for overseas journals.
+  const journalKey = (id: string) =>
+    !journals.has(id) && journals.has('oversea:' + id) ? 'oversea:' + id : id
+  const sole = bindings.length === 1 && journals.size === 1 ? bindings[0] : undefined
+  const anonymousOwner = sole && [...owners].every(id =>
+    id === unknownAccount || journalKey(id) === sole) ? sole : unknownAccount
+  const groups = new Map<string, { tasks: string[]; failed: string[] }>()
+  for (const id of journals) groups.set(id, { tasks: [], failed: [] })
+  for (const owner of owners) {
+    const id = owner === unknownAccount ? anonymousOwner : journalKey(owner)
+    // Unresolved selector logins stay in SQLite until a HUD UID confirms ownership.
+    if (id.startsWith('local:')) continue
+    const group = groups.get(id) ?? { tasks: [], failed: [] }
+    group.tasks.push(...(completed[owner] ?? []))
+    group.failed.push(...(failed[owner] ?? []))
+    groups.set(id, group)
   }
+  for (const group of groups.values()) {
+    const done = new Set(group.tasks)
+    group.tasks = [...done]
+    group.failed = [...new Set(group.failed)].filter(label => !done.has(label))
+  }
+  return groups
 }

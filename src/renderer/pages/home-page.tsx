@@ -1,4 +1,4 @@
-import { dailyHistory } from 'renderer/lib/daily-history'
+import { groupDailyHistory } from 'renderer/lib/daily-history'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ScrollCenterLayout } from 'renderer/components/scroll-center-layout'
 import {
@@ -142,16 +142,8 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
     select(id)
     localStorage.setItem(selectionKey, id)
   }
-  const ids = [
-    ...new Set([
-      ...accounts.uids,
-      ...(data?.roles.map(accountKey) || []),
-      ...(accounts.uids.length === 1
-        ? []
-        : Object.keys({ ...data?.completed, ...data?.failed })
-      ).filter(uid => !data?.roles.some(r => r.uid === uid)),
-    ]),
-  ]
+  const histories = groupDailyHistory(data?.completed, data?.failed, accounts.uids, data?.roles.map(accountKey))
+  const ids = [...histories.keys()]
   const current = ids.includes(selected) ? selected : ids[0] || ''
   const signedIn = accounts.uids.includes(current)
   const role = data?.roles.find(r => accountKey(r) === current)
@@ -188,9 +180,7 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
       ? r.name !== r.uid
         ? r.name
         : '搭配师'
-      : id.startsWith('local:')
-        ? /^local:\d+$/.test(id) ? maskUid(id.slice(6)) : id.slice(6)
-        : '本地账号'
+      : /^\d+$/.test(id) ? `本地账号 · ${maskUid(id)}` : '本地账号'
   }
   const sync = async (refreshUid?: string, region?: 'cn' | 'oversea') => {
     if (!refreshUid && !region) {
@@ -231,14 +221,7 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
       setStarting(false)
     }
   }
-  const { tasks, failed } = dailyHistory(
-    data?.completed,
-    data?.failed,
-    accounts.uids,
-    current,
-    role?.uid
-  )
-  const unlinked = ids.filter(id => id.startsWith('local:') && id !== current)
+  const { tasks, failed } = histories.get(current) ?? { tasks: [], failed: [] }
   const wishes = displayWishes(role)
   const minutes = (350 - (role?.energy ?? 350)) * 5
   const recovery =
@@ -367,7 +350,7 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
                   </Button>
                 )}
               </span>
-              <small>搭配师编号：{role?.uid ? maskUid(role.uid) : '—'}</small>
+              <small>搭配师编号：{role?.uid ? maskUid(role.uid) : /^\d+$/.test(current) ? maskUid(current) : '—'}</small>
             </span>
           </div>
           <div className="flex gap-2">
@@ -439,16 +422,6 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
               今天还没有该账号的执行记录。
             </p>
           )}
-          {role &&
-            unlinked.map(id => (
-              <button
-                key={id}
-                className="mt-2 block text-sm text-pink-600 underline"
-                onClick={() => choose(id)}
-              >
-                查看未关联到搭配师编号的记录 · {nameOf(id)}
-              </button>
-            ))}
         </section>
       </section>
       <section className={panel}>

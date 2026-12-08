@@ -14,15 +14,22 @@ export async function syncJournalAccount(
   cached: {lastVerified: number} | undefined, retryAfter: number,
   readData: () => Promise<void>, keepAlive: () => Promise<void>, now = Date.now(),
 ) {
-  if (cached) {
-    try {
-      await readData()
-      if (now < cached.lastVerified + KEEPALIVE_INTERVAL_MS || now < retryAfter) return
-    } catch (error) {
-      if (!isJournalAuthFailure(error) || now < retryAfter) throw error
-    }
-  } else if (now < retryAfter) {
-    throw new Error('手账会话等待重试')
+  if (!cached) {
+    if (now < retryAfter) throw new Error('手账会话等待重试')
+    return keepAlive()
   }
-  await keepAlive()
+  try {
+    await readData()
+  } catch (error) {
+    if (!isJournalAuthFailure(error) || now < retryAfter) throw error
+    return keepAlive() // No fresh data: renewal is required and failures are user-visible.
+  }
+  if (now >= cached.lastVerified + KEEPALIVE_INTERVAL_MS && now >= retryAfter) {
+    try {
+      await keepAlive()
+    } catch {
+      // The API already verified these credentials and saved fresh data.
+      // The caller sets the browser retry cooldown; do not report a failed data sync.
+    }
+  }
 }
