@@ -50,10 +50,12 @@ import { CustomFlowPage } from '../pages/custom-flow-page'
 import { ScriptSubscribePage } from '../pages/script-subscribe-page'
 import { ToolboxPage } from '../pages/toolbox-page'
 import { IpcRpcClient } from 'renderer/lib/ipc-rpc'
+import { taskFailureNotice } from 'renderer/lib/task-failure-notice'
 import { apiClient } from 'renderer/lib/api-client'
 import { useUnifiedUpdate } from 'renderer/hooks/use-unified-update'
 import { toast } from 'sonner'
 import { Toaster } from 'renderer/components/ui/sonner'
+import { Button } from 'renderer/components/ui/button'
 import { UpdatePromptDialog } from 'renderer/components/update-prompt-dialog'
 import { AnnouncementDialog } from 'renderer/components/announcement-dialog'
 import {
@@ -287,6 +289,25 @@ export function MainScreen() {
     const offError = rpcClient.on('error', (payload) => {
       toast.error(payload.message || 'RPC 连接异常')
     })
+    const offTaskFailure = rpcClient.on('notification', event => {
+      const notice = taskFailureNotice(event)
+      if (!notice) return
+      toast.error(notice.title, {
+        id: notice.id,
+        description: (
+          <div className="mt-1 flex flex-col items-start gap-3">
+            <p className="max-h-48 select-text overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-popover-foreground">
+              {notice.description}
+            </p>
+            <Button type="button" size="sm" onClick={() => toast.dismiss(notice.id)}>我知道了</Button>
+          </div>
+        ),
+        position: 'bottom-right',
+        duration: Infinity,
+        dismissible: false,
+        closeButton: false,
+      })
+    })
     // 挂载后主动拉取一次当前状态，避免 RPC 在 starting 阶段已 open 而主界面未收到广播
     void rpcClient.getStateAsync().then((state) => {
       if (state === 'open' && prevState !== 'open') {
@@ -299,6 +320,7 @@ export function MainScreen() {
     return () => {
       offState()
       offError()
+      offTaskFailure()
     }
   }, [rpcClient])
 
