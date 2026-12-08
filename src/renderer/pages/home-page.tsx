@@ -40,6 +40,7 @@ type Role = {
   synced: string
 }
 const accountKey = (role: Role) => role.accountKey || role.uid
+const maskUid = (uid: string) => uid.slice(0, 2) + '*'.repeat(uid.slice(2, 5).length) + uid.slice(5)
 
 function displayWishes(role?: Role) {
   if (!role?.wishTimezone || !role.asOf || role.wishes == null)
@@ -188,7 +189,7 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
         ? r.name
         : '搭配师'
       : id.startsWith('local:')
-        ? id.slice(6)
+        ? /^local:\d+$/.test(id) ? maskUid(id.slice(6)) : id.slice(6)
         : '本地账号'
   }
   const sync = async (refreshUid?: string, region?: 'cn' | 'oversea') => {
@@ -350,7 +351,7 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
             </span>
             <span>
               <span className="flex items-center gap-2">
-                <strong>{role?.name || '搭配师'}</strong>
+                <strong>{role?.name && role.name !== role.uid ? role.name : '搭配师'}</strong>
                 {signedIn && (
                   <Button
                     aria-label="刷新当前账号"
@@ -366,7 +367,7 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
                   </Button>
                 )}
               </span>
-              <small>搭配师编号：{role?.uid || '—'}</small>
+              <small>搭配师编号：{role?.uid ? maskUid(role.uid) : '—'}</small>
             </span>
           </div>
           <div className="flex gap-2">
