@@ -8,18 +8,29 @@ export function isJournalAuthFailure(error: unknown): boolean {
     (!data?.reason && data?.detail === '登录已过期，请重新登录') // Older backend.
 }
 
+export function isJournalUnavailable(error: unknown): boolean {
+  return (error as {data?: {reason?: string}} | null)?.data?.reason === 'journal_unavailable'
+}
+
 // Data refresh and browser keepalive have independent clocks. A successful
 // API read never moves lastVerified: it doesn't refresh the browser session.
 export async function syncJournalAccount(
   cached: {lastVerified: number} | undefined, retryAfter: number,
   readData: () => Promise<void>, keepAlive: () => Promise<void>, now = Date.now(),
+  waitForRetry = () => new Promise<void>(resolve => setTimeout(resolve, 2000)),
 ) {
   if (!cached) {
     if (now < retryAfter) throw new Error('手账会话等待重试')
     return keepAlive()
   }
   try {
-    await readData()
+    try {
+      await readData()
+    } catch (error) {
+      if (!isJournalUnavailable(error)) throw error
+      await waitForRetry()
+      await readData()
+    }
   } catch (error) {
     if (!isJournalAuthFailure(error) || now < retryAfter) throw error
     return keepAlive() // No fresh data: renewal is required and failures are user-visible.

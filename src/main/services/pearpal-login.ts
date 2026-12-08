@@ -16,7 +16,7 @@ import { registerExternallyManagedNavigationSession } from 'lib/electron-app/sec
 
 import { waitForRpcConnected, sendRpcRequest } from './rpc-bridge'
 
-import { syncJournalAccount, isJournalAuthFailure, SYNC_INTERVAL_MS, KEEPALIVE_RETRY_MS } from './journal-sync-policy'
+import { syncJournalAccount, isJournalAuthFailure, isJournalUnavailable, SYNC_INTERVAL_MS, KEEPALIVE_RETRY_MS } from './journal-sync-policy'
 
 const STORAGE_POLL_INTERVAL_MS = 400
 
@@ -434,6 +434,7 @@ export function registerPearPalLoginIpc(parent: BrowserWindow) {
     while (jobs.has(uid)) await jobs.get(uid)
     if (profiles.get('accounts')[uid] !== partition) throw new Error('账号状态已改变')
     let ok = false
+    let temporaryFailure: string | undefined
     const job = (async () => {
       const saved = recall(partition)
       if (saved) {
@@ -444,10 +445,14 @@ export function registerPearPalLoginIpc(parent: BrowserWindow) {
       }
       delete problems[uid]
       ok = true
-    })().catch(e => { problems[uid] = detail(e) })
+    })().catch(e => {
+      problems[uid] = detail(e)
+      if (isJournalUnavailable(e)) temporaryFailure = problems[uid]
+    })
     jobs.set(uid, job)
     try { await job } finally { jobs.delete(uid); changed() }
     if (profiles.get('accounts')[uid] !== partition) throw new Error('账号状态已改变')
+    if (temporaryFailure) throw new Error(temporaryFailure) // No interactive login for a service outage.
     return ok
   })
   ipcMain.handle('journal:login', async (_, expectedUid?:string, regionChoice?:unknown) => {

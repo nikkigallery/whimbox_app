@@ -180,7 +180,7 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
       ? r.name !== r.uid
         ? r.name
         : '搭配师'
-      : /^\d+$/.test(id) ? `本地账号 · ${maskUid(id)}` : '本地账号'
+      : /^\d+$/.test(id) ? `uid · ${maskUid(id)}` : 'uid'
   }
   const sync = async (refreshUid?: string, region?: 'cn' | 'oversea') => {
     if (!refreshUid && !region) {

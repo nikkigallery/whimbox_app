@@ -36,3 +36,17 @@ test('a failed scheduled renewal does not invalidate fresh journal data', async 
   assert.deepEqual(await check(period, auth, 0, failed), {calls:['api','map'],error:failed})
   assert.deepEqual(await check(undefined, undefined, 0, failed), {calls:['map'],error:failed})
 })
+
+test('a transient startup error gets one silent data retry, without opening a login window', async () => {
+  const unavailable = {data:{reason:'journal_unavailable'}}
+  for (const recovers of [true,false]) {
+    let attempts = 0, waits = 0
+    const sync = syncJournalAccount({lastVerified:now}, 0, async () => {
+      if (++attempts === 1 || !recovers) throw unavailable
+    }, async () => assert.fail('unexpected renewal'), now, async () => { waits++ })
+    if (recovers) await sync
+    else await assert.rejects(sync, e => e === unavailable)
+    assert.equal(attempts, 2)
+    assert.equal(waits, 1)
+  }
+})
