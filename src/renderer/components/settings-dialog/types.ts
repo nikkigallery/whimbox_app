@@ -17,8 +17,6 @@ export type { AppUpdateState as UpdateState } from 'shared/update'
 import type { AppUpdateState as UpdateState } from 'shared/update'
 
 export type SettingsDialogProps = {
-  /** 与主界面一致：前后端版本号中较大者 */
-  displayVersion: string
   updateState: UpdateState
   isProcessing: boolean
   onCheckUpdate: () => void

@@ -129,7 +129,8 @@ export function MainScreen() {
   const appUpdater = useMemo(() => window.App.appUpdater, [])
 
   const {
-    displayVersion,
+    frontendVersion,
+    backendVersion,
     updateState,
     updatePromptOpen,
     installReady,
@@ -456,25 +457,24 @@ export function MainScreen() {
       <AliveScope>
       <main className="flex h-screen flex-col bg-background text-foreground">
       <header className="app-drag flex items-center justify-between border-b border-slate-100 bg-white/80 px-6 py-3 dark:border-slate-800 dark:bg-slate-900/80">
-        <div className="flex items-center gap-2 text-pink-500">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-pink-500">
           <Gift className="size-6" />
           <div className="flex items-center gap-2 text-sm font-semibold">
             <span>奇想盒</span>
-            <span className="text-xs text-pink-300">{displayVersion || '—'}</span>
-            {updateState.status === 'ready' ? (
-              <button type="button" className="app-no-drag rounded-full bg-pink-50 px-2 py-1 text-xs text-pink-600 hover:bg-pink-100"
-                title="安装更新并重新打开奇想盒" onClick={() => installReady(false)}>更新已就绪</button>
-            ) : updateState.status === 'error' ? (
-              <button type="button" className="app-no-drag text-xs text-slate-500"
-                title={updateState.message} onClick={handleCheckAppUpdate}>更新失败 · 重试</button>
-            ) : ['checking', 'downloading', 'installing'].includes(updateState.status) && (
-              <span role="status" className="text-xs text-slate-500">{updateState.message}</span>
-            )}
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">前端 {frontendVersion || '—'} · 后端 {backendVersion || '—'}</span>
           </div>
         </div>
-        <div className="app-no-drag flex items-center gap-3">
+        <div className="app-no-drag flex min-w-0 items-center gap-3">
+          {updateState.status === 'ready' ? (
+            <button type="button" className="shrink-0 rounded-full bg-pink-50 px-2 py-1 text-xs text-pink-600 hover:bg-pink-100"
+              title="安装更新并重新打开奇想盒" onClick={() => installReady(false)}>更新已就绪</button>
+          ) : updateState.status === 'error' ? (
+            <button type="button" className="shrink-0 text-xs text-slate-500"
+              title={updateState.message} onClick={handleCheckAppUpdate}>更新失败 · 重试</button>
+          ) : ['checking', 'downloading', 'installing'].includes(updateState.status) && (
+            <span role="status" className="truncate text-xs text-slate-500" title={updateState.message}>{updateState.message}</span>
+          )}
           <SettingsDialog
-            displayVersion={displayVersion}
             updateState={updateState}
             isProcessing={isProcessing}
             onCheckUpdate={handleCheckAppUpdate}

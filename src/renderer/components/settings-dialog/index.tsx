@@ -45,7 +45,6 @@ const settingsContent: Record<
 }
 
 export function SettingsDialog({
-  displayVersion,
   updateState,
   isProcessing,
   onCheckUpdate,
@@ -68,7 +67,6 @@ export function SettingsDialog({
   }, [activeSection])
 
   const dialogProps: SettingsDialogProps = {
-    displayVersion,
     updateState,
     isProcessing,
     onCheckUpdate,

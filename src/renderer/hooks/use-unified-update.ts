@@ -2,19 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { TaskProgressState } from 'renderer/components/global-progress-modal'
 import type { AppUpdateState } from 'shared/update'
-import { compareVersion } from 'shared/version'
 
 export function useUnifiedUpdate({ launcherApi, appUpdater, setTaskProgressState }: {
   launcherApi: typeof window.App.launcher
   appUpdater: typeof window.App.appUpdater
   setTaskProgressState: (state: TaskProgressState) => void
 }) {
-  const [backendStatus, setBackendStatus] = useState<{ version: string | null } | null>(null)
+  const [backendStatus, setBackendStatus] = useState<{ installed: boolean; version: string | null } | null>(null)
   const [electronVersion, setElectronVersion] = useState('')
   const [updateState, setUpdateState] = useState<AppUpdateState>({ status: 'idle', message: '' })
   const [updatePromptOpen, setUpdatePromptOpen] = useState(false)
-  const bv = backendStatus?.version ?? '0.0.0'
-  const displayVersion = compareVersion(electronVersion || '0', bv) >= 0 ? electronVersion : bv
 
   useEffect(() => {
     void launcherApi.getAppVersion().then(setElectronVersion)
@@ -67,7 +64,9 @@ export function useUnifiedUpdate({ launcherApi, appUpdater, setTaskProgressState
   }, [launcherApi, setTaskProgressState])
 
   return {
-    displayVersion, updateState, updatePromptOpen, installReady, runUnifiedUpdateCheck,
+    frontendVersion: electronVersion,
+    backendVersion: backendStatus?.installed === false ? '未安装' : backendStatus?.version,
+    updateState, updatePromptOpen, installReady, runUnifiedUpdateCheck,
     closeUpdatePrompt: () => setUpdatePromptOpen(false),
     handleCheckAppUpdate: () => runUnifiedUpdateCheck(true),
     handleManualAppUpdate,
