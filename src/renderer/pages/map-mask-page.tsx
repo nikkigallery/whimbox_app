@@ -3,6 +3,7 @@ import {
   Box,
   BookOpen,
   Droplets,
+  Info,
   MapPinned,
   RefreshCw,
   Sparkles,
@@ -510,6 +511,13 @@ export function MapMaskPage() {
               </Instruction>
             </ol>
           </section>
+
+          <div className="flex items-center gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-200">
+            <Info className="size-4 shrink-0 text-amber-500 dark:text-amber-400" />
+            <span>
+              暂时只支持奇迹大陆（不包括西西亚）和万相境，其他地图接入中
+            </span>
+          </div>
         </div>
       </SettingsPageLayout>
       <Dialog
