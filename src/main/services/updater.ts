@@ -8,6 +8,7 @@ import { getAccessToken, getAuthState } from './auth-store'
 import { backendManager } from './backend-manager'
 import { downloader, type DownloadProgress } from './downloader'
 import { apiRequest } from './launcher-api'
+import { pythonManager } from './python-manager'
 import { reconnectRpcNow } from './rpc-bridge'
 
 const { autoUpdater } = pkg
@@ -16,6 +17,26 @@ let mainWindow: BrowserWindow | null = null
 let state: AppUpdateState = { status: 'idle', message: '' }
 let staged: { wheel: string | null; electron: boolean } | null = null
 let preparing: Promise<AppUpdateState> | null = null
+
+type TaskProgressPayload = {
+  status: 'running' | 'success' | 'error'
+  title?: string
+  message?: string
+  progress?: number
+  error?: string
+}
+
+function sendTaskProgress(payload: TaskProgressPayload) {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('launcher:task-progress', payload)
+  }
+}
+
+function lastLine(output: string | undefined, fallback: string): string {
+  if (!output || !output.trim()) return fallback
+  const line = output.trim().split(/\r?\n/).pop()?.trim()
+  return line || fallback
+}
 
 function publish(status: AppUpdateState['status'], message: string) {
   if (state.status !== status || state.message !== message) {
@@ -28,8 +49,13 @@ function publish(status: AppUpdateState['status'], message: string) {
 }
 
 function fail(err: unknown) {
+  const wasInstalling = state.status === 'installing'
+  const message = err instanceof Error ? err.message : String(err)
   staged = null
-  return publish('error', err instanceof Error ? err.message : String(err))
+  if (wasInstalling) {
+    sendTaskProgress({ status: 'error', title: '更新中', error: message })
+  }
+  return publish('error', message)
 }
 
 async function prepare() {
@@ -80,13 +106,62 @@ async function prepare() {
 async function install(onExit: boolean) {
   if (state.status !== 'ready' || !staged) return
   const { wheel, electron } = staged
+  const title = '更新中'
+  let installProgress = 0
   publish('installing', wheel ? '正在安装后端更新…' : '正在安装客户端更新…')
+  sendTaskProgress({
+    status: 'running',
+    title,
+    message: wheel ? '正在停止后台服务…' : '正在准备安装客户端更新…',
+    progress: 0,
+  })
+
+  const onSpeedTestStart = (data: { message?: string }) => {
+    sendTaskProgress({
+      status: 'running',
+      title,
+      message: data.message || '正在测试 pip 源速度…',
+      progress: installProgress,
+    })
+  }
+  const onInstallStart = () => {
+    installProgress = 0
+    sendTaskProgress({ status: 'running', title, message: '正在安装后端更新…', progress: 0 })
+  }
+  const onInstallProgress = (data: { output?: string }) => {
+    installProgress += 0.25
+    if (installProgress > 100) installProgress = 0
+    sendTaskProgress({
+      status: 'running',
+      title,
+      message: lastLine(data.output, '正在安装后端更新…'),
+      progress: installProgress,
+    })
+  }
+
   const wasRunning = backendManager.isRunning()
   try {
     await backendManager.stopBackend()
-    if (wheel) await backendManager.installWhl(wheel)
+    if (wheel) {
+      pythonManager.on('speed-test-start', onSpeedTestStart)
+      pythonManager.once('install-start', onInstallStart)
+      pythonManager.on('install-progress', onInstallProgress)
+      try {
+        await backendManager.installWhl(wheel)
+      } finally {
+        pythonManager.off('speed-test-start', onSpeedTestStart)
+        pythonManager.off('install-start', onInstallStart)
+        pythonManager.off('install-progress', onInstallProgress)
+      }
+    }
     if (electron) {
       publish('installing', '正在安装客户端更新…')
+      sendTaskProgress({
+        status: 'running',
+        title,
+        message: onExit ? '正在安装客户端更新，即将退出…' : '正在安装客户端更新，即将重启…',
+        progress: 100,
+      })
       // electron-updater can emit an install error synchronously instead of throwing.
       let installerError: Error | undefined
       const onError = (error: Error) => { installerError = error }
@@ -98,6 +173,12 @@ async function install(onExit: boolean) {
         autoUpdater.off('error', onError)
       }
     } else {
+      sendTaskProgress({
+        status: 'running',
+        title,
+        message: onExit ? '后端更新完成，正在退出奇想盒…' : '后端更新完成，正在重启奇想盒…',
+        progress: 100,
+      })
       if (!onExit) app.relaunch()
       app.quit()
     }
