@@ -234,11 +234,11 @@ export function OneDragonEnergyPage({ rpcClient, backendReloadVersion }: Props) 
           <div className="mt-auto shrink-0 space-y-3 rounded-xl border border-slate-100 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/40">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-1.5 text-sm font-medium">
-                双倍活动优先
+                默认设置
                 <TooltipProvider>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <button type="button" aria-label="双倍活动优先说明"
+                      <button type="button" aria-label="说明"
                         className="inline-flex size-5 cursor-help items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-ring">
                         <CircleHelp className="size-4" aria-hidden="true" />
                       </button>
@@ -249,7 +249,7 @@ export function OneDragonEnergyPage({ rpcClient, backendReloadVersion }: Props) 
                       collisionPadding={8}
                       className="w-max max-w-[var(--radix-tooltip-content-available-width)] text-wrap"
                     >
-                      检测到双倍活动时，会优先按下方设置的默认关卡和消耗材料挑战，再执行普通体力计划。
+                      如果上方体力计划中没有设置某幻境，当遇到朝夕心愿或双倍活动时，会按下方的设置进行挑战
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
@@ -262,12 +262,12 @@ export function OneDragonEnergyPage({ rpcClient, backendReloadVersion }: Props) 
               </label>
             </div>
             {([
-              ['default_monster', 'monster', '魔物试炼幻境默认关卡'],
-              ['default_bless', 'bless', '祝福闪光幻境默认关卡'],
-              ['material_cost', 'material_cost', '素材激化幻境默认消耗材料'],
-            ] as const).map(([key, group, label]) => <div key={key} className="flex items-center justify-between gap-3">
+              ['default_monster', 'default_monster', 'monster', '魔物试炼幻境默认关卡'],
+              ['default_bless', 'default_bless', 'bless', '祝福闪光幻境默认关卡'],
+              ['material_cost', 'material_cost', 'material_cost', '素材激化幻境默认消耗材料'],
+            ] as const).map(([key, group, fallbackGroup, label]) => <div key={key} className="flex items-center justify-between gap-3">
               <span className="shrink-0 text-sm font-medium">{label}</span>
-              <SearchableChoice label={label} value={prefs[key]} options={options[group] ?? []}
+              <SearchableChoice label={label} value={prefs[key]} options={options[group] ?? options[fallbackGroup] ?? []}
                 onChange={(v) => updatePrefs({ [key]: v })} className="w-64 rounded-xl" />
             </div>)}
           </div>
