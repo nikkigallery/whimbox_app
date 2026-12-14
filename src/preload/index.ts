@@ -1,4 +1,12 @@
 import type { AppUpdateState } from 'shared/update'
+import type {
+  ClothesItem,
+  PhotoAlbumSavedState,
+  PhotoDirectoryScanResult,
+  PhotoItem,
+  PhotoTrashResult,
+  PhotoUidIndexResult,
+} from 'shared/photo-album-types'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { RpcError, RpcNotification, RpcState } from 'shared/rpc-types'
 
@@ -175,6 +183,53 @@ const API = {
       ipcRenderer.invoke('pearpal-login:open', region),
     clear: (region: 'cn' | 'oversea') =>
       ipcRenderer.invoke('pearpal-login:clear', region),
+  },
+  photoAlbum: {
+    getState: () =>
+      ipcRenderer.invoke('photo-album:get-state') as Promise<PhotoAlbumSavedState>,
+    selectGameDir: () =>
+      ipcRenderer.invoke(
+        'photo-album:select-game-dir',
+      ) as Promise<PhotoDirectoryScanResult | null>,
+    scanDirectory: (dir?: string) =>
+      ipcRenderer.invoke(
+        'photo-album:scan-directory',
+        dir,
+      ) as Promise<PhotoDirectoryScanResult>,
+    listUidPhotos: (uid: string) =>
+      ipcRenderer.invoke(
+        'photo-album:list-uid-photos',
+        uid,
+      ) as Promise<PhotoUidIndexResult>,
+    loadPhotos: (uid: string, photoNames: string[]) =>
+      ipcRenderer.invoke(
+        'photo-album:load-photos',
+        uid,
+        photoNames,
+      ) as Promise<PhotoItem[]>,
+    setRecycle: (uid: string, photoName: string, inRecycle: boolean) =>
+      ipcRenderer.invoke(
+        'photo-album:set-recycle',
+        uid,
+        photoName,
+        inRecycle,
+      ) as Promise<string[]>,
+    trashPhotos: (uid: string, photoNames: string[]) =>
+      ipcRenderer.invoke(
+        'photo-album:trash-photos',
+        uid,
+        photoNames,
+      ) as Promise<PhotoTrashResult>,
+    getClothesMap: () =>
+      ipcRenderer.invoke('photo-album:get-clothes-map') as Promise<
+        Record<string, ClothesItem>
+      >,
+    showInFolder: (uid: string, photoName: string) =>
+      ipcRenderer.invoke(
+        'photo-album:show-in-folder',
+        uid,
+        photoName,
+      ) as Promise<boolean>,
   },
   toolbar: {
     get: () => ipcRenderer.invoke("toolbar:get") as Promise<string>,

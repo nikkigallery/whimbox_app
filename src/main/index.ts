@@ -1,4 +1,4 @@
-import { BrowserWindow, app, ipcMain } from 'electron'
+import { BrowserWindow, app, ipcMain, protocol } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -20,6 +20,11 @@ import { pythonManager } from './services/python-manager'
 import { registerRpcBridge, setRpcMainWindow, stopRpcBridge, waitForRpcConnected } from './services/rpc-bridge'
 import { createTray, destroyTray } from './services/tray'
 import { registerPearPalLoginIpc, unregisterPearPalLoginIpc } from './services/pearpal-login'
+import {
+  PHOTO_PROTOCOL_SCHEME,
+  registerPhotoAlbumIpc,
+  registerPhotoAlbumProtocol,
+} from './services/photo-album'
 import { MainWindow } from './windows/main'
 import { OverlayWindow } from './windows/overlay'
 import { SplashWindow } from './windows/splash'
@@ -40,6 +45,19 @@ const compatibilityModeEnabled = getCompatibilityModeEnabled()
 if (process.platform === 'win32' && compatibilityModeEnabled) {
   app.disableHardwareAcceleration()
 }
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: PHOTO_PROTOCOL_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      bypassCSP: true,
+      supportFetchAPI: true,
+      stream: true,
+    },
+  },
+])
 
 let primaryWindow: BrowserWindow | null = null
 
@@ -168,6 +186,7 @@ makeAppWithSingleInstanceLock(async () => {
   })
 
   await app.whenReady()
+  registerPhotoAlbumProtocol()
   configureLogFile()
   log.info(
     `[startup] Whimbox App version=${app.getVersion()} mode=${ENVIRONMENT.IS_DEV ? 'dev' : 'prod'} compatibility_mode=${compatibilityModeEnabled}`,
@@ -286,6 +305,7 @@ makeAppWithSingleInstanceLock(async () => {
 
   registerAppLogger()
   registerLauncherIpc(window)
+  registerPhotoAlbumIpc(window)
   registerAppUpdater(window)
   try {
     await startAuthServer(window)

@@ -2,6 +2,7 @@
   ChevronDown,
   Gift,
   Home,
+  Images,
   Keyboard,
   Layers,
   ListOrdered,
@@ -49,6 +50,7 @@ import { AutoMusicPage } from '../pages/auto-music-page'
 import { CustomFlowPage } from '../pages/custom-flow-page'
 import { ScriptSubscribePage } from '../pages/script-subscribe-page'
 import { ToolboxPage } from '../pages/toolbox-page'
+import { PhotoAlbumPage } from '../pages/photo-album-page'
 import { IpcRpcClient } from 'renderer/lib/ipc-rpc'
 import { taskFailureNotice } from 'renderer/lib/task-failure-notice'
 import { apiClient } from 'renderer/lib/api-client'
@@ -105,6 +107,7 @@ const navItems: NavItem[] = [
   },
   { id: 'script-subscribe', label: '订阅脚本', icon: Rss },
   { id: 'toolbox', label: '工具箱', icon: Wrench },
+  { id: 'photo-album', label: '相册管理', icon: Images },
 ]
 
 export function MainScreen() {
@@ -407,6 +410,13 @@ export function MainScreen() {
             rpcClient={rpcClient}
             sessionId={sessionId}
             rpcState={rpcState}
+          />
+        )
+      case 'photo-album':
+        return (
+          <PhotoAlbumPage
+            authStateVersion={authStateVersion}
+            onLogin={() => void handleLogin()}
           />
         )
       case 'auto-navigate':
