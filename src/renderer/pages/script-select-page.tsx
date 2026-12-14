@@ -1,6 +1,16 @@
+import { Edit3, FilePlus2, Music } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
+import { MacroEditor } from "renderer/components/script-editors/macro-editor"
+import { MusicEditor } from "renderer/components/script-editors/music-editor"
+import { PathEditor } from "renderer/components/script-editors/path-editor"
+import {
+  type LoadedScriptResult,
+  type MacroRecord,
+  type PathRecord,
+  extractErrorMessage,
+} from "renderer/components/script-editors/shared"
 import { ScrollCenterLayout } from "renderer/components/scroll-center-layout"
 import { Button } from "renderer/components/ui/button"
 import { Checkbox } from "renderer/components/ui/checkbox"
@@ -50,6 +60,24 @@ type DeleteTarget = {
   subscribedScriptId: number | null
 }
 
+type ActiveEditorState =
+  | {
+      kind: "path"
+      initialData: PathRecord | null
+      originalName: string | null
+      isSubscribedOrDefault: boolean
+    }
+  | {
+      kind: "macro"
+      initialData: MacroRecord | null
+      originalName: string | null
+      isSubscribedOrDefault: boolean
+    }
+  | {
+      kind: "music"
+    }
+  | null
+
 type ScriptSelectPageProps = {
   mode: ScriptMode
   rpcClient: IpcRpcClient
@@ -57,7 +85,7 @@ type ScriptSelectPageProps = {
   rpcState: "idle" | "connecting" | "open" | "closed" | "error"
 }
 
-const PATH_TYPES = ["不限", "采集", "捕虫", "清洁", "战斗", "钓鱼", "综合"]
+const PATH_TYPES = ["不限", "采集", "捕虫", "清洁", "战斗", "钓鱼", "鉴石", "综合"]
 
 const toolIdMap: Record<ScriptMode, string> = {
   path: "nikki.load_path",
@@ -153,6 +181,8 @@ export function ScriptSelectPage({
   const [isStopping, setIsStopping] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [activeEditor, setActiveEditor] = useState<ActiveEditorState>(null)
+  const [openingEditor, setOpeningEditor] = useState(false)
 
   const [nameFilter, setNameFilter] = useState("")
   const [targetFilter, setTargetFilter] = useState("")
@@ -210,6 +240,10 @@ export function ScriptSelectPage({
 
   const loadScriptsRef = useRef(loadScripts)
   loadScriptsRef.current = loadScripts
+
+  useEffect(() => {
+    setActiveEditor(null)
+  }, [mode])
 
   useEffect(() => {
     void loadScripts()
@@ -384,6 +418,98 @@ export function ScriptSelectPage({
     }
   }
 
+  const checkSubscribedMetadata = async (name: string): Promise<boolean> => {
+    try {
+      const metadata = await window.App.launcher.getScriptsMetadata()
+      return Boolean(metadata?.[name])
+    } catch {
+      return false
+    }
+  }
+
+  const handleOpenPathEditor = async (targetName?: string | null) => {
+    if (!targetName) {
+      setActiveEditor({
+        kind: "path",
+        initialData: null,
+        originalName: null,
+        isSubscribedOrDefault: false,
+      })
+      return
+    }
+    if (rpcState !== "open") {
+      toast.error("奇想盒后端未就绪，暂无法加载路线")
+      return
+    }
+    setOpeningEditor(true)
+    try {
+      const [loaded, isSubscribedMeta] = await Promise.all([
+        rpcClient.sendRequest<LoadedScriptResult<PathRecord>>("script.get", {
+          name: targetName,
+          category: "path",
+        }),
+        checkSubscribedMetadata(targetName),
+      ])
+      setActiveEditor({
+        kind: "path",
+        initialData: loaded.data,
+        originalName: targetName,
+        isSubscribedOrDefault:
+          loaded.is_default || loaded.is_subscribed_file || isSubscribedMeta,
+      })
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "加载路线失败"))
+    } finally {
+      setOpeningEditor(false)
+    }
+  }
+
+  const handleOpenMacroEditor = async (targetName?: string | null) => {
+    if (!targetName) {
+      setActiveEditor({
+        kind: "macro",
+        initialData: null,
+        originalName: null,
+        isSubscribedOrDefault: false,
+      })
+      return
+    }
+    if (rpcState !== "open") {
+      toast.error("奇想盒后端未就绪，暂无法加载宏")
+      return
+    }
+    setOpeningEditor(true)
+    try {
+      const [loaded, isSubscribedMeta] = await Promise.all([
+        rpcClient.sendRequest<LoadedScriptResult<MacroRecord>>("script.get", {
+          name: targetName,
+          category: "macro",
+        }),
+        checkSubscribedMetadata(targetName),
+      ])
+      setActiveEditor({
+        kind: "macro",
+        initialData: loaded.data,
+        originalName: targetName,
+        isSubscribedOrDefault:
+          loaded.is_default || loaded.is_subscribed_file || isSubscribedMeta,
+      })
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "加载宏失败"))
+    } finally {
+      setOpeningEditor(false)
+    }
+  }
+
+  const handleOpenMusicEditor = () => {
+    setActiveEditor({ kind: "music" })
+  }
+
+  const handleEditorSaved = (savedName: string) => {
+    setSelectedName(savedName)
+    void loadScripts({ silent: true })
+  }
+
   const columns = useMemo(() => {
     if (mode === "path") {
       return [
@@ -398,6 +524,38 @@ export function ScriptSelectPage({
     return [{ key: "name", label: mode === "music" ? "乐谱名称" : "宏名称" }] as const
   }, [mode])
 
+  if (activeEditor) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
+        {activeEditor.kind === "path" ? (
+          <PathEditor
+            rpcClient={rpcClient}
+            initialData={activeEditor.initialData}
+            originalName={activeEditor.originalName}
+            isSubscribedOrDefault={activeEditor.isSubscribedOrDefault}
+            onBack={() => setActiveEditor(null)}
+            onSaved={handleEditorSaved}
+          />
+        ) : activeEditor.kind === "macro" ? (
+          <MacroEditor
+            rpcClient={rpcClient}
+            initialData={activeEditor.initialData}
+            originalName={activeEditor.originalName}
+            isSubscribedOrDefault={activeEditor.isSubscribedOrDefault}
+            onBack={() => setActiveEditor(null)}
+            onSaved={handleEditorSaved}
+          />
+        ) : (
+          <MusicEditor
+            rpcClient={rpcClient}
+            onBack={() => setActiveEditor(null)}
+            onSaved={handleEditorSaved}
+          />
+        )}
+      </div>
+    )
+  }
+
   return (
     <ScrollCenterLayout innerClassName="flex flex-1 flex-col min-h-0 gap-4 px-10 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -407,6 +565,49 @@ export function ScriptSelectPage({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {mode === "path" ? (
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              disabled={openingEditor}
+              onClick={() => void handleOpenPathEditor(selectedName)}
+            >
+              <Edit3 className="h-4 w-4" />
+              {selectedName ? "编辑路线" : "路线编辑器"}
+            </Button>
+          ) : null}
+          {mode === "macro" ? (
+            <>
+              <Button
+                variant="outline"
+                className="rounded-xl"
+                disabled={openingEditor}
+                onClick={() => void handleOpenMacroEditor(null)}
+              >
+                <FilePlus2 className="h-4 w-4" />
+                新建宏
+              </Button>
+              <Button
+                variant="outline"
+                className="rounded-xl"
+                disabled={!selectedName || openingEditor}
+                onClick={() => void handleOpenMacroEditor(selectedName)}
+              >
+                <Edit3 className="h-4 w-4" />
+                编辑宏
+              </Button>
+            </>
+          ) : null}
+          {mode === "music" ? (
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              onClick={handleOpenMusicEditor}
+            >
+              <Music className="h-4 w-4" />
+              制作乐谱
+            </Button>
+          ) : null}
           {recordToolId && mode !== "music" ? (
             <Button
               variant="outline"
@@ -554,6 +755,13 @@ export function ScriptSelectPage({
                     data-state={isSelected ? "selected" : undefined}
                     className="cursor-pointer"
                     onClick={() => setSelectedName(item.name)}
+                    onDoubleClick={() => {
+                      if (mode === "path") {
+                        void handleOpenPathEditor(item.name)
+                      } else if (mode === "macro") {
+                        void handleOpenMacroEditor(item.name)
+                      }
+                    }}
                   >
                     <TableCell className="font-medium">{item.name}</TableCell>
                     {mode === "path" ? (
