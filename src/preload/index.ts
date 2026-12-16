@@ -284,6 +284,14 @@ const API = {
       endpoint: string,
       options?: { method?: string; data?: Record<string, unknown>; requireAuth?: boolean },
     ) => ipcRenderer.invoke('launcher:api-request', endpoint, options),
+    uploadScript: (payload: {
+      filename: string
+      content: string
+      description: string
+    }) =>
+      ipcRenderer.invoke('launcher:upload-script', payload) as Promise<{
+        message?: string
+      }>,
     getAuthState: () => ipcRenderer.invoke('launcher:get-auth-state'),
     refreshAuth: () => ipcRenderer.invoke('launcher:refresh-auth'),
     logout: () => ipcRenderer.invoke('launcher:logout'),

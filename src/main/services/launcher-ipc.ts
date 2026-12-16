@@ -11,7 +11,7 @@ import { downloader } from './downloader'
 import type { DownloadProgress } from './downloader'
 import { getAuthPort } from './auth-server'
 import { clearAuth, getAuthState as getStoredAuthState, getRefreshToken } from './auth-store'
-import { apiRequest, completeLogin, getAnnouncements } from './launcher-api'
+import { apiRequest, completeLogin, getAnnouncements, uploadScriptToCloud } from './launcher-api'
 import { pythonManager } from './python-manager'
 import { getLogsDir } from './app-logger'
 import { scriptManager } from './script-manager'
@@ -358,6 +358,14 @@ export function registerLauncherIpc(window: BrowserWindow) {
     scriptManager.deleteScript(md5)
   })
   ipcMain.handle('launcher:get-scripts-metadata', () => scriptManager.getScriptsMetadata())
+
+  ipcMain.handle(
+    'launcher:upload-script',
+    async (
+      _,
+      payload: { filename: string; content: string; description: string },
+    ) => uploadScriptToCloud(payload),
+  )
 
   ipcMain.handle('launcher:open-scripts-folder', () => scriptManager.openScriptsFolder())
   ipcMain.handle('launcher:open-logs-folder', () => shell.openPath(getLogsDir()))

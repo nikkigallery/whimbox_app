@@ -1,4 +1,13 @@
-import { Edit3, FilePlus2, Music } from "lucide-react"
+import {
+  Cloud,
+  Edit3,
+  FilePlus2,
+  HardDrive,
+  Music,
+  Share2,
+  Shield,
+  Trash2,
+} from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
@@ -12,6 +21,7 @@ import {
   extractErrorMessage,
 } from "renderer/components/script-editors/shared"
 import { ScrollCenterLayout } from "renderer/components/scroll-center-layout"
+import { Badge } from "renderer/components/ui/badge"
 import { Button } from "renderer/components/ui/button"
 import { Checkbox } from "renderer/components/ui/checkbox"
 import {
@@ -32,18 +42,21 @@ import {
 import { Input } from "renderer/components/ui/input"
 import { Spinner } from "renderer/components/ui/spinner"
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "renderer/components/ui/table"
+import { Textarea } from "renderer/components/ui/textarea"
 import { apiClient } from "renderer/lib/api-client"
 import type { IpcRpcClient } from "renderer/lib/ipc-rpc"
+import { cn } from "renderer/lib/utils"
 
 type ScriptMode = "path" | "macro" | "music"
 type ScriptAction = "run" | "record"
+
+type ScriptSource = "cloud" | "local" | "default"
 
 type ScriptRow = {
   name: string
@@ -53,6 +66,7 @@ type ScriptRow = {
   region?: string
   map?: string
   loopCount?: number
+  source: ScriptSource
 }
 
 type DeleteTarget = {
@@ -132,7 +146,10 @@ const showDefaultLabelMap: Record<"path" | "macro", string> = {
   macro: "显示一条龙宏",
 }
 
-const normalizeScripts = (payload: unknown): ScriptRow[] => {
+const normalizeScripts = (
+  payload: unknown,
+  subscribedNames: Set<string>,
+): ScriptRow[] => {
   if (!payload) return []
   const list = Array.isArray(payload)
     ? payload
@@ -151,6 +168,13 @@ const normalizeScripts = (payload: unknown): ScriptRow[] => {
           : record
       const name = typeof info.name === "string" ? info.name : ""
       if (!name) return null
+      const rawSource = typeof record.source === "string" ? record.source : ""
+      const source: ScriptSource =
+        rawSource === "default"
+          ? "default"
+          : rawSource === "cloud" || subscribedNames.has(name)
+            ? "cloud"
+            : "local"
       return {
         name,
         type: typeof info.type === "string" ? info.type : undefined,
@@ -159,10 +183,36 @@ const normalizeScripts = (payload: unknown): ScriptRow[] => {
         region: typeof info.region === "string" ? info.region : undefined,
         map: typeof info.map === "string" ? info.map : undefined,
         loopCount: Array.isArray(record.loops) ? record.loops.length : 0,
+        source,
       }
     })
     .filter((item): item is ScriptRow => item !== null)
   return rows
+}
+
+function ScriptSourceBadge({ source }: { source: ScriptSource }) {
+  if (source === "cloud") {
+    return (
+      <Badge className="gap-1 border-sky-200 bg-sky-50 px-1.5 py-0 text-[11px] font-medium text-sky-700 dark:border-sky-800/70 dark:bg-sky-500/15 dark:text-sky-300">
+        <Cloud className="size-3" />
+        云端
+      </Badge>
+    )
+  }
+  if (source === "default") {
+    return (
+      <Badge className="gap-1 border-violet-200 bg-violet-50 px-1.5 py-0 text-[11px] font-medium text-violet-700 dark:border-violet-800/70 dark:bg-violet-500/15 dark:text-violet-300">
+        <Shield className="size-3" />
+        内置
+      </Badge>
+    )
+  }
+  return (
+    <Badge className="gap-1 border-pink-200 bg-pink-50 px-1.5 py-0 text-[11px] font-medium text-pink-700 dark:border-pink-800/70 dark:bg-pink-500/15 dark:text-pink-300">
+      <HardDrive className="size-3" />
+      本地
+    </Badge>
+  )
 }
 
 export function ScriptSelectPage({
@@ -181,6 +231,9 @@ export function ScriptSelectPage({
   const [isStopping, setIsStopping] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [shareTarget, setShareTarget] = useState<ScriptRow | null>(null)
+  const [shareDescription, setShareDescription] = useState("")
+  const [sharing, setSharing] = useState(false)
   const [activeEditor, setActiveEditor] = useState<ActiveEditorState>(null)
   const [openingEditor, setOpeningEditor] = useState(false)
 
@@ -218,8 +271,12 @@ export function ScriptSelectPage({
               show_default: showDefault,
             }
       const method = mode === "path" ? "script.query_path" : "script.query_macro"
-      const result = await rpcClient.sendRequest<unknown>(method, params)
-      const nextScripts = normalizeScripts(result)
+      const [result, scriptsMetadata] = await Promise.all([
+        rpcClient.sendRequest<unknown>(method, params),
+        window.App.launcher.getScriptsMetadata().catch(() => ({})),
+      ])
+      const subscribedNames = new Set(Object.keys(scriptsMetadata ?? {}))
+      const nextScripts = normalizeScripts(result, subscribedNames)
       setScripts(nextScripts)
       if (selectedName && !nextScripts.some((item) => item.name === selectedName)) {
         setSelectedName(null)
@@ -303,23 +360,69 @@ export function ScriptSelectPage({
     setShowDefault(false)
   }
 
-  const handleDelete = () => {
-    if (!selectedName) {
+  const handleDelete = (targetName?: string | null) => {
+    const name = targetName ?? selectedName
+    if (!name) {
       toast.warning("请先选择一条记录")
       return
     }
     void (async () => {
       try {
         const scriptsMetadata = await window.App.launcher.getScriptsMetadata()
-        const metadata = scriptsMetadata?.[selectedName]
+        const metadata = scriptsMetadata?.[name]
         setDeleteTarget({
-          name: selectedName,
+          name,
           subscribedScriptId: typeof metadata?.scriptId === "number" ? metadata.scriptId : null,
         })
       } catch {
-        setDeleteTarget({ name: selectedName, subscribedScriptId: null })
+        setDeleteTarget({ name, subscribedScriptId: null })
       }
     })()
+  }
+
+  const handleOpenShare = (item: ScriptRow) => {
+    if (item.source !== "local") {
+      toast.warning("仅支持分享本地脚本，如需修改后分享请先另存为本地副本")
+      return
+    }
+    setShareTarget(item)
+    setShareDescription("")
+  }
+
+  const handleConfirmShare = async () => {
+    if (!shareTarget) return
+    if (rpcState !== "open") {
+      toast.error("奇想盒后端未就绪，暂无法读取脚本内容")
+      return
+    }
+    setSharing(true)
+    try {
+      const loaded = await rpcClient.sendRequest<LoadedScriptResult<unknown>>(
+        "script.get",
+        {
+          name: shareTarget.name,
+          category: mode,
+        },
+      )
+      const content = JSON.stringify(loaded.data, null, 2)
+      const res = await apiClient.uploadScript({
+        filename: `${shareTarget.name}.json`,
+        content,
+        description: shareDescription.trim(),
+      })
+      toast.success(res?.message || "上传成功，等待审核")
+      setShareTarget(null)
+      setShareDescription("")
+    } catch (err) {
+      const msg = extractErrorMessage(err, "上传失败，请稍后重试")
+      if (msg.includes("401") || msg.includes("登录")) {
+        toast.error("请先登录后再分享脚本")
+      } else {
+        toast.error(msg)
+      }
+    } finally {
+      setSharing(false)
+    }
   }
 
   const handleConfirmDelete = async () => {
@@ -513,15 +616,16 @@ export function ScriptSelectPage({
   const columns = useMemo(() => {
     if (mode === "path") {
       return [
-        { key: "name", label: "路线名" },
-        { key: "type", label: "类型" },
-        { key: "target", label: "目标" },
-        { key: "count", label: "数量" },
-        { key: "region", label: "区域" },
-        { key: "loopCount", label: "循环段" },
+        { key: "name", label: "路线名", className: "w-auto" },
+        { key: "type", label: "类型", className: "w-[56px]" },
+        { key: "target", label: "目标", className: "w-[96px]" },
+        { key: "count", label: "数量", className: "w-[68px]" },
+        { key: "region", label: "区域", className: "w-[88px]" },
       ] as const
     }
-    return [{ key: "name", label: mode === "music" ? "乐谱名称" : "宏名称" }] as const
+    return [
+      { key: "name", label: mode === "music" ? "乐谱名称" : "宏名称", className: "w-auto" },
+    ] as const
   }, [mode])
 
   if (activeEditor) {
@@ -557,7 +661,10 @@ export function ScriptSelectPage({
   }
 
   return (
-    <ScrollCenterLayout innerClassName="flex flex-1 flex-col min-h-0 gap-4 px-10 py-8">
+    <ScrollCenterLayout
+      scrollOuter={false}
+      innerClassName="flex flex-1 flex-col min-h-0 max-w-none gap-4 px-5 py-5 lg:px-8 lg:py-6"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-slate-800 dark:text-slate-100">
@@ -570,33 +677,22 @@ export function ScriptSelectPage({
               variant="outline"
               className="rounded-xl"
               disabled={openingEditor}
-              onClick={() => void handleOpenPathEditor(selectedName)}
+              onClick={() => void handleOpenPathEditor(null)}
             >
               <Edit3 className="h-4 w-4" />
-              {selectedName ? "编辑路线" : "路线编辑器"}
+              路线编辑器
             </Button>
           ) : null}
           {mode === "macro" ? (
-            <>
-              <Button
-                variant="outline"
-                className="rounded-xl"
-                disabled={openingEditor}
-                onClick={() => void handleOpenMacroEditor(null)}
-              >
-                <FilePlus2 className="h-4 w-4" />
-                新建宏
-              </Button>
-              <Button
-                variant="outline"
-                className="rounded-xl"
-                disabled={!selectedName || openingEditor}
-                onClick={() => void handleOpenMacroEditor(selectedName)}
-              >
-                <Edit3 className="h-4 w-4" />
-                编辑宏
-              </Button>
-            </>
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              disabled={openingEditor}
+              onClick={() => void handleOpenMacroEditor(null)}
+            >
+              <FilePlus2 className="h-4 w-4" />
+              新建宏
+            </Button>
           ) : null}
           {mode === "music" ? (
             <Button
@@ -626,14 +722,6 @@ export function ScriptSelectPage({
                 : recordLabelMap[mode]}
             </Button>
           ) : null}
-          <Button
-            variant="outline"
-            className="rounded-xl text-red-500 hover:text-red-600"
-            onClick={handleDelete}
-            disabled={!selectedName}
-          >
-            {deleteLabelMap[mode]}
-          </Button>
           <Button variant="outline" className="rounded-xl" onClick={handleReset}>
             重置筛选
           </Button>
@@ -736,53 +824,199 @@ export function ScriptSelectPage({
             {error || "暂无符合条件的脚本"}
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {columns.map((column) => (
-                  <TableHead key={column.key}>{column.label}</TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {scripts.map((item) => {
-                const isSelected = item.name === selectedName
-                const regionText = item.region || item.map || "-"
-                return (
-                  <TableRow
-                    key={item.name}
-                    data-state={isSelected ? "selected" : undefined}
-                    className="cursor-pointer"
-                    onClick={() => setSelectedName(item.name)}
-                    onDoubleClick={() => {
-                      if (mode === "path") {
-                        void handleOpenPathEditor(item.name)
-                      } else if (mode === "macro") {
-                        void handleOpenMacroEditor(item.name)
-                      }
-                    }}
+          <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-pink-200/60 dark:border-pink-800/50">
+            <table
+              data-slot="table"
+              className={cn(
+                "w-full table-fixed caption-bottom text-sm",
+                mode === "path" ? "min-w-[600px]" : "min-w-[360px]",
+              )}
+            >
+              <TableHeader className="sticky top-0 z-10 [&_th]:bg-pink-50 dark:[&_th]:bg-pink-950">
+                <TableRow>
+                  {columns.map((column) => (
+                    <TableHead key={column.key} className={column.className}>
+                      {column.label}
+                    </TableHead>
+                  ))}
+                  <TableHead
+                    className={cn(
+                      "whitespace-nowrap text-right",
+                      mode === "music" ? "w-[128px]" : "w-[186px]",
+                    )}
                   >
-                    <TableCell className="font-medium">{item.name}</TableCell>
-                    {mode === "path" ? (
-                      <>
-                        <TableCell>{item.type || "-"}</TableCell>
-                        <TableCell>{item.target || "-"}</TableCell>
-                        <TableCell>{item.count ?? "-"}</TableCell>
-                        <TableCell>{regionText}</TableCell>
-                        <TableCell>
-                          {item.loopCount ? `${item.loopCount} 段` : "-"}
-                        </TableCell>
-                      </>
-                    ) : null}
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+                    操作
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {scripts.map((item) => {
+                  const isSelected = item.name === selectedName
+                  const regionText = item.region || item.map || "-"
+                  const canShare = item.source === "local"
+                  return (
+                    <TableRow
+                      key={item.name}
+                      data-state={isSelected ? "selected" : undefined}
+                      className="cursor-pointer"
+                      onClick={() => setSelectedName(item.name)}
+                      onDoubleClick={() => {
+                        if (mode === "path") {
+                          void handleOpenPathEditor(item.name)
+                        } else if (mode === "macro") {
+                          void handleOpenMacroEditor(item.name)
+                        }
+                      }}
+                    >
+                      <TableCell className="min-w-0 font-medium">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <ScriptSourceBadge source={item.source} />
+                          <span className="min-w-0 flex-1 truncate" title={item.name}>
+                            {item.name}
+                          </span>
+                        </div>
+                      </TableCell>
+                      {mode === "path" ? (
+                        <>
+                          <TableCell className="truncate" title={item.type || undefined}>
+                            {item.type || "-"}
+                          </TableCell>
+                          <TableCell className="truncate" title={item.target || undefined}>
+                            {item.target || "-"}
+                          </TableCell>
+                          <TableCell
+                            className="truncate"
+                            title={item.count != null ? String(item.count) : undefined}
+                          >
+                            {item.count ?? "-"}
+                          </TableCell>
+                          <TableCell className="truncate" title={regionText}>
+                            {regionText}
+                          </TableCell>
+                        </>
+                      ) : null}
+                      <TableCell className="whitespace-nowrap text-right">
+                        <div className="inline-flex items-center justify-end gap-0.5">
+                          {mode !== "music" ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={openingEditor}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                if (mode === "path") {
+                                  void handleOpenPathEditor(item.name)
+                                } else {
+                                  void handleOpenMacroEditor(item.name)
+                                }
+                              }}
+                              className="h-7 gap-1 px-1.5 text-xs text-slate-600 hover:bg-pink-50 hover:text-pink-600 dark:text-slate-300 dark:hover:bg-pink-500/15 dark:hover:text-pink-300"
+                            >
+                              <Edit3 className="size-3.5" />
+                              编辑
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={!canShare}
+                            title={
+                              canShare
+                                ? "上传分享到云端脚本库"
+                                : "云端/内置脚本不可直接分享，请另存为本地副本后再分享"
+                            }
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              handleOpenShare(item)
+                            }}
+                            className="h-7 gap-1 px-1.5 text-xs text-sky-600 hover:bg-sky-50 hover:text-sky-700 disabled:text-slate-300 dark:text-sky-400 dark:hover:bg-sky-500/15 dark:disabled:text-slate-600"
+                          >
+                            <Share2 className="size-3.5" />
+                            分享
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              handleDelete(item.name)
+                            }}
+                            className="h-7 gap-1 px-1.5 text-xs text-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15"
+                          >
+                            <Trash2 className="size-3.5" />
+                            删除
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </table>
           </div>
         )}
       </div>
+      {/* 分享脚本到云端弹窗 */}
+      <Dialog
+        open={!!shareTarget}
+        onOpenChange={(open) => {
+          if (!open && !sharing) setShareTarget(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>分享脚本到云端</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col gap-3 py-1">
+            <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800/70">
+              <Badge variant="outline" className="shrink-0 text-xs font-normal">
+                {mode === "path" ? "路线" : mode === "macro" ? "宏" : "乐谱"}
+              </Badge>
+              <span className="truncate font-medium text-slate-800 dark:text-slate-100">
+                {shareTarget?.name}
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>脚本描述（选填）</span>
+                <span>{shareDescription.length}/2000</span>
+              </div>
+              <Textarea
+                value={shareDescription}
+                onChange={(event) => setShareDescription(event.target.value)}
+                maxLength={2000}
+                rows={4}
+                placeholder="请输入脚本的详细描述信息（如路线说明、所需能力/套装、注意事项等）"
+              />
+            </div>
+
+            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              提示：如需更新之前上传的脚本，保持脚本名称与旧脚本一致即可。新脚本会自动替换旧脚本，订阅过该脚本的用户将自动更新。
+            </p>
+          </div>
+          <DialogFooter showCloseButton={false}>
+            <Button
+              variant="outline"
+              onClick={() => setShareTarget(null)}
+              disabled={sharing}
+            >
+              取消
+            </Button>
+            <Button
+              onClick={() => void handleConfirmShare()}
+              disabled={sharing}
+              className="bg-pink-500 text-white hover:bg-pink-600"
+            >
+              {sharing ? "上传中..." : "确认上传"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

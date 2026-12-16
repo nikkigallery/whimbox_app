@@ -108,6 +108,15 @@ class APIClient {
       requireAuth: true,
     }) as Promise<{ scripts: SubscribedScriptItem[] }>
   }
+
+  /** 上传分享本地脚本到云端 */
+  async uploadScript(params: {
+    filename: string
+    content: string
+    description: string
+  }) {
+    return window.App.launcher.uploadScript(params)
+  }
 }
 
 export const apiClient = new APIClient()

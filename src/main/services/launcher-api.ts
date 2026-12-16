@@ -155,6 +155,76 @@ export async function apiRequest<T = unknown>(
   }
 }
 
+async function doUploadScript<T = unknown>(
+  payload: { filename: string; content: string; description: string },
+  accessToken: string,
+): Promise<T> {
+  const formData = new FormData()
+  const fileBlob = new Blob([payload.content], { type: 'application/json' })
+  formData.append('script_file', fileBlob, payload.filename)
+  formData.append('description', payload.description)
+
+  const response = await fetch(`${API_BASE}/whimbox/scripts/upload`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: formData,
+  })
+  if (!response.ok) {
+    let errorMessage =
+      response.status === 403
+        ? '请开通自动更新'
+        : `上传失败 (${response.status})`
+    try {
+      const errorData = (await response.json()) as {
+        error?: string
+        message?: string
+      }
+      errorMessage = errorData.error ?? errorData.message ?? errorMessage
+    } catch {
+      // ignore
+    }
+    if (response.status === 401 && !errorMessage.includes('401')) {
+      errorMessage = `${errorMessage} (401)`
+    }
+    throw new Error(errorMessage)
+  }
+  const contentType = response.headers.get('content-type')
+  if (contentType?.includes('application/json')) {
+    return (await response.json()) as T
+  }
+  return (await response.text()) as T
+}
+
+export async function uploadScriptToCloud<T = { message?: string }>(payload: {
+  filename: string
+  content: string
+  description: string
+}): Promise<T> {
+  const accessToken = getAccessToken()
+  if (!accessToken) {
+    clearAuth()
+    throw new Error('未登录，请先登录 (401)')
+  }
+  try {
+    return await doUploadScript<T>(payload, accessToken)
+  } catch (err) {
+    const message = (err as Error).message ?? ''
+    if (message.includes('401')) {
+      const refreshed = await refreshAndRetry()
+      if (refreshed) {
+        const newToken = getAccessToken()
+        if (newToken) {
+          return doUploadScript<T>(payload, newToken)
+        }
+      }
+      throw new Error('登录已过期，请重新登录')
+    }
+    throw err
+  }
+}
+
 /**
  * 登录回调：用 refresh_token 换 access_token 并拉取用户信息，写入 auth-store 并通知渲染进程。
  */
