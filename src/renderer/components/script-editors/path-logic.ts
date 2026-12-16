@@ -43,6 +43,9 @@ export const ACTION_OPTIONS = [
   { label: "宏", value: "MACRO" },
   { label: "械控", value: "MACHINE" },
   { label: "姜饼人", value: "SNOW" },
+  { label: "引蝶", value: "SYLVAN_GLOW" },
+  { label: "开启水上漫步", value: "WATER_WALK_START" },
+  { label: "结束水上漫步", value: "WATER_WALK_END" },
   { label: "鉴石", value: "PICKUP_STONE" },
 ] as const
 
