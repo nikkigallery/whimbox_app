@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { groupDailyHistory } from '../src/renderer/lib/daily-history'
+import { groupDailyHistory, groupFailedReasons, groupStepOrder } from '../src/renderer/lib/daily-history'
 
 test('one journal, two game UIDs: both selectable, with separate results', () => {
   for (const bound of ['123456789', 'oversea:123456789']) {
@@ -24,4 +24,26 @@ test('distinct local login names and ambiguous records do not leak into the boun
   const groups = groupDailyHistory({'local:A':['商城'], 'local:B':['家园'], 'local:未识别账号':['挖掘']}, {}, ['123456789'])
   assert.deepEqual([...groups.keys()], ['123456789'])
   assert.deepEqual(groups.get('123456789'), {tasks:[], failed:[]})
+})
+test('failed reasons and step order follow journal mapping and clear completed labels', () => {
+  const completed = { '123456789': ['体力分配 · 祝福闪光幻境（幽灵列车 · 1次）'] }
+  const failed = { '123456789': ['体力分配 · 周本（心之突破）', '体力分配 · 祝福闪光幻境（幽灵列车 · 1次）'] }
+  const reasons = {
+    '123456789': {
+      '体力分配 · 周本（心之突破）': '本周次数已用完',
+      '体力分配 · 祝福闪光幻境（幽灵列车 · 1次）': '旧失败原因',
+    },
+  }
+  const order = {
+    '123456789': ['体力分配 · 周本（心之突破）', '体力分配 · 祝福闪光幻境（幽灵列车 · 1次）'],
+  }
+  const groupedReasons = groupFailedReasons(reasons, completed, failed, ['oversea:123456789'])
+  const groupedOrder = groupStepOrder(order, completed, failed, ['oversea:123456789'])
+  assert.deepEqual(groupedReasons.get('oversea:123456789'), {
+    '体力分配 · 周本（心之突破）': '本周次数已用完',
+  })
+  assert.deepEqual(groupedOrder.get('oversea:123456789'), [
+    '体力分配 · 周本（心之突破）',
+    '体力分配 · 祝福闪光幻境（幽灵列车 · 1次）',
+  ])
 })

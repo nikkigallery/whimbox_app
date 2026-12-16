@@ -1,4 +1,4 @@
-import { groupDailyHistory } from 'renderer/lib/daily-history'
+import { groupDailyHistory, groupFailedReasons, groupStepOrder } from 'renderer/lib/daily-history'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ScrollCenterLayout } from 'renderer/components/scroll-center-layout'
 import {
@@ -19,7 +19,15 @@ import {
   DialogTitle,
   DialogDescription,
 } from 'renderer/components/ui/dialog'
-import { CalendarCheck, RefreshCw, Globe2, Flower2 } from 'lucide-react'
+import {
+  CalendarCheck,
+  CheckCircle2,
+  Flower2,
+  Globe2,
+  RefreshCw,
+  XCircle,
+  Zap,
+} from 'lucide-react'
 import { Button } from 'renderer/components/ui/button'
 import type { IpcRpcClient } from 'renderer/lib/ipc-rpc'
 import { toast } from 'sonner'
@@ -69,6 +77,8 @@ type Model = {
   day: string
   completed: Record<string, string[]>
   failed?: Record<string, string[]>
+  failed_reasons?: Record<string, Record<string, string>>
+  step_order?: Record<string, string[]>
   busy: boolean
 }
 type Props = {
@@ -143,6 +153,8 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
     localStorage.setItem(selectionKey, id)
   }
   const histories = groupDailyHistory(data?.completed, data?.failed, accounts.uids, data?.roles.map(accountKey))
+  const reasonsMap = groupFailedReasons(data?.failed_reasons, data?.completed, data?.failed, accounts.uids, data?.roles.map(accountKey))
+  const orderMap = groupStepOrder(data?.step_order, data?.completed, data?.failed, accounts.uids, data?.roles.map(accountKey))
   const ids = [...histories.keys()]
   const current = ids.includes(selected) ? selected : ids[0] || ''
   const signedIn = accounts.uids.includes(current)
@@ -222,6 +234,34 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
     }
   }
   const { tasks, failed } = histories.get(current) ?? { tasks: [], failed: [] }
+  const currentReasons = reasonsMap.get(current) ?? {}
+  const currentOrder = orderMap.get(current) ?? []
+  const orderIndex = new Map(currentOrder.map((label, idx) => [label, idx]))
+  const energyPrefix = '体力分配 · '
+  const isEnergyEntry = (label: string) =>
+    label === '体力分配' || label.startsWith(energyPrefix)
+
+  type StepRecord = {
+    label: string
+    status: 'success' | 'failed'
+    reason?: string
+  }
+
+  const allStepRecords: StepRecord[] = [
+    ...tasks.map((label): StepRecord => ({ label, status: 'success' })),
+    ...failed.map((label): StepRecord => ({
+      label,
+      status: 'failed',
+      reason: currentReasons[label],
+    })),
+  ].sort((a, b) => {
+    const idxA = orderIndex.get(a.label) ?? Number.MAX_SAFE_INTEGER
+    const idxB = orderIndex.get(b.label) ?? Number.MAX_SAFE_INTEGER
+    return idxA - idxB
+  })
+  const energyRecords = allStepRecords.filter(item => isEnergyEntry(item.label))
+  const generalRecords = allStepRecords.filter(item => !isEnergyEntry(item.label))
+  const energySuccessCount = energyRecords.filter(item => item.status === 'success').length
   const wishes = displayWishes(role)
   const minutes = (350 - (role?.energy ?? 350)) * 5
   const recovery =
@@ -392,31 +432,147 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
             </div>
           ))}
         </div>
-        <section className="mt-4 border-t pt-4">
-          <h3 className="flex items-center gap-2 font-semibold">
-            <CalendarCheck size={18} />
-            今日一条龙记录{' '}
-            <small className="font-normal text-slate-500">{data?.day}</small>
-          </h3>
-          {tasks.length || failed.length ? (
-            <ul className="mt-3 flex flex-wrap gap-2">
-              {tasks.map(t => (
-                <li
-                  key={t}
-                  className="rounded-full bg-emerald-100 px-3 py-1 text-sm text-emerald-800"
-                >
-                  ✓ {t}
-                </li>
-              ))}
-              {failed.map(t => (
-                <li
-                  key={'failed:' + t}
-                  className="rounded-full bg-red-50 px-3 py-1 text-sm text-red-700"
-                >
-                  未完成 · {t}
-                </li>
-              ))}
-            </ul>
+        <section className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+              <CalendarCheck size={18} className="text-pink-500" />
+              <span>今日一条龙记录</span>
+              {data?.day ? (
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                  {data.day}
+                </span>
+              ) : null}
+            </h3>
+            {allStepRecords.length > 0 ? (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                  已完成 {tasks.length}
+                </span>
+                {failed.length > 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 font-medium text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                    未完成 {failed.length}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {allStepRecords.length > 0 ? (
+            <div className="mt-3.5 flex flex-col gap-3.5">
+              {generalRecords.length > 0 ? (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {generalRecords.map(item => {
+                    const ok = item.status === 'success'
+                    return (
+                      <div
+                        key={`${item.status}:${item.label}`}
+                        className={
+                          ok
+                            ? 'flex items-start justify-between gap-2.5 rounded-xl border border-emerald-200/70 bg-emerald-50/40 px-3.5 py-2.5 dark:border-emerald-800/50 dark:bg-emerald-500/10'
+                            : 'flex items-start justify-between gap-2.5 rounded-xl border border-rose-200/80 bg-rose-50/50 px-3.5 py-2.5 dark:border-rose-800/60 dark:bg-rose-500/10'
+                        }
+                      >
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          {ok ? (
+                            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <XCircle className="mt-0.5 size-4 shrink-0 text-rose-500 dark:text-rose-400" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="break-words text-sm font-medium text-slate-800 dark:text-slate-100">
+                              {item.label}
+                            </p>
+                            {!ok && item.reason ? (
+                              <p className="mt-1 break-words text-xs leading-relaxed text-rose-600 dark:text-rose-300">
+                                原因：{item.reason}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                        <span
+                          className={
+                            ok
+                              ? 'shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                              : 'shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                          }
+                        >
+                          {ok ? '已完成' : '未完成'}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {energyRecords.length > 0 ? (
+                <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/60 dark:border-slate-700/80 dark:bg-slate-800/40">
+                  <div className="flex items-center justify-between border-b border-slate-200/70 px-3.5 py-2.5 dark:border-slate-700/70">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-slate-800 dark:text-slate-100">
+                      <Zap className="size-4 text-amber-500" />
+                      体力分配明细
+                    </span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      成功 {energySuccessCount} / 共 {energyRecords.length} 项
+                    </span>
+                  </div>
+                  <ol className="divide-y divide-slate-200/60 dark:divide-slate-700/60">
+                    {energyRecords.map((item, idx) => {
+                      const ok = item.status === 'success'
+                      const rawTitle = item.label.startsWith(energyPrefix)
+                        ? item.label.slice(energyPrefix.length)
+                        : item.label
+                      const isBonus = rawTitle.startsWith('双倍 · ')
+                      const displayTitle = isBonus
+                        ? rawTitle.slice('双倍 · '.length)
+                        : rawTitle
+                      return (
+                        <li
+                          key={`${item.status}:${item.label}`}
+                          className="flex items-start justify-between gap-3 px-3.5 py-2.5"
+                        >
+                          <div className="flex min-w-0 items-start gap-2.5">
+                            <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-200/80 text-[11px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {isBonus ? (
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                    双倍优先
+                                  </span>
+                                ) : null}
+                                <span className="break-words text-sm text-slate-800 dark:text-slate-100">
+                                  {displayTitle}
+                                </span>
+                              </div>
+                              {!ok && item.reason ? (
+                                <p className="mt-1 break-words text-xs leading-relaxed text-rose-600 dark:text-rose-300">
+                                  原因：{item.reason}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                          <span
+                            className={
+                              ok
+                                ? 'inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                : 'inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                            }
+                          >
+                            {ok ? (
+                              <CheckCircle2 className="size-3" />
+                            ) : (
+                              <XCircle className="size-3" />
+                            )}
+                            {ok ? '成功' : '失败'}
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </div>
+              ) : null}
+            </div>
           ) : (
             <p className="mt-3 text-sm text-slate-500">
               今天还没有该账号的执行记录。
