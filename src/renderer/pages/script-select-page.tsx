@@ -1,11 +1,11 @@
 import {
   Cloud,
   Edit3,
-  FilePlus2,
   HardDrive,
-  Music,
+  Play,
   Share2,
   Shield,
+  Square,
   Trash2,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -105,12 +105,6 @@ const toolIdMap: Record<ScriptMode, string> = {
   path: "nikki.load_path",
   macro: "nikki.run_macro",
   music: "nikki.play_music",
-}
-
-const startLabelMap: Record<ScriptMode, string> = {
-  path: "开始跑图",
-  macro: "运行宏",
-  music: "演奏乐谱",
 }
 
 const recordToolIdMap: Partial<Record<ScriptMode, string>> = {
@@ -228,6 +222,7 @@ export function ScriptSelectPage({
   const [isRunning, setIsRunning] = useState(false)
   const [runningTaskId, setRunningTaskId] = useState<string | null>(null)
   const [runningAction, setRunningAction] = useState<ScriptAction | null>(null)
+  const [runningScriptName, setRunningScriptName] = useState<string | null>(null)
   const [isStopping, setIsStopping] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -343,6 +338,7 @@ export function ScriptSelectPage({
       } else if (phase === "completed" || phase === "cancelled" || phase === "error") {
         setRunningTaskId(null)
         setRunningAction(null)
+        setRunningScriptName(null)
         setIsStopping(false)
         setIsRunning(false)
       }
@@ -458,8 +454,9 @@ export function ScriptSelectPage({
     }
   }
 
-  const handleStart = async () => {
-    if (!selectedName) {
+  const handleStart = async (targetName?: string | null) => {
+    const name = targetName ?? selectedName
+    if (!name) {
       toast.warning("请先选择一条记录")
       return
     }
@@ -467,18 +464,20 @@ export function ScriptSelectPage({
       toast.error("奇想盒后端异常，暂无法启动任务。")
       return
     }
+    setSelectedName(name)
     try {
       const result = await rpcClient.sendRequest<{ task_id?: string }>("task.run", {
         session_id: sessionId,
         tool_id: runToolId,
         input:
           mode === "path"
-            ? { path_name: selectedName }
-            : { macro_name: selectedName },
+            ? { path_name: name }
+            : { macro_name: name },
       })
       const taskId = typeof result?.task_id === "string" ? result.task_id : null
       if (taskId) setRunningTaskId(taskId)
       setRunningAction("run")
+      setRunningScriptName(name)
       setIsStopping(false)
       setIsRunning(true)
       toast.success("任务已启动")
@@ -672,17 +671,6 @@ export function ScriptSelectPage({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {mode === "path" ? (
-            <Button
-              variant="outline"
-              className="rounded-xl"
-              disabled={openingEditor}
-              onClick={() => void handleOpenPathEditor(null)}
-            >
-              <Edit3 className="h-4 w-4" />
-              路线编辑器
-            </Button>
-          ) : null}
           {mode === "macro" ? (
             <Button
               variant="outline"
@@ -690,7 +678,6 @@ export function ScriptSelectPage({
               disabled={openingEditor}
               onClick={() => void handleOpenMacroEditor(null)}
             >
-              <FilePlus2 className="h-4 w-4" />
               新建宏
             </Button>
           ) : null}
@@ -700,7 +687,6 @@ export function ScriptSelectPage({
               className="rounded-xl"
               onClick={handleOpenMusicEditor}
             >
-              <Music className="h-4 w-4" />
               制作乐谱
             </Button>
           ) : null}
@@ -725,21 +711,16 @@ export function ScriptSelectPage({
           <Button variant="outline" className="rounded-xl" onClick={handleReset}>
             重置筛选
           </Button>
-          <Button
-            className="rounded-xl bg-pink-400 text-white shadow-sm transition hover:bg-pink-500"
-            onClick={runningTaskId ? handleStop : handleStart}
-            disabled={
-              rpcState !== "open"
-              || !sessionId
-              || (runningTaskId
-                ? runningAction !== "run" || isStopping
-                : !selectedName || isRunning)
-            }
-          >
-            {runningTaskId && runningAction === "run"
-              ? (isStopping ? "结束中..." : "停止任务")
-              : startLabelMap[mode]}
-          </Button>
+          {runningTaskId && runningAction === "run" ? (
+            <Button
+              className="rounded-xl bg-rose-500 text-white shadow-sm transition hover:bg-rose-600"
+              onClick={handleStop}
+              disabled={rpcState !== "open" || !sessionId || isStopping}
+            >
+              <Square className="h-3.5 w-3.5" />
+              {isStopping ? "结束中..." : "停止任务"}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -829,7 +810,7 @@ export function ScriptSelectPage({
               data-slot="table"
               className={cn(
                 "w-full table-fixed caption-bottom text-sm",
-                mode === "path" ? "min-w-[600px]" : "min-w-[360px]",
+                mode === "path" ? "min-w-[660px]" : "min-w-[420px]",
               )}
             >
               <TableHeader className="sticky top-0 z-10 [&_th]:bg-pink-50 dark:[&_th]:bg-pink-950">
@@ -842,7 +823,7 @@ export function ScriptSelectPage({
                   <TableHead
                     className={cn(
                       "whitespace-nowrap text-right",
-                      mode === "music" ? "w-[128px]" : "w-[186px]",
+                      mode === "music" ? "w-[192px]" : "w-[252px]",
                     )}
                   >
                     操作
@@ -854,6 +835,12 @@ export function ScriptSelectPage({
                   const isSelected = item.name === selectedName
                   const regionText = item.region || item.map || "-"
                   const canShare = item.source === "local"
+                  const isThisRowRunning = Boolean(
+                    runningTaskId && runningAction === "run" && runningScriptName === item.name,
+                  )
+                  const runDisabled = isThisRowRunning
+                    ? rpcState !== "open" || !sessionId || isStopping
+                    : rpcState !== "open" || !sessionId || isRunning || Boolean(runningTaskId)
                   return (
                     <TableRow
                       key={item.name}
@@ -897,11 +884,43 @@ export function ScriptSelectPage({
                       ) : null}
                       <TableCell className="whitespace-nowrap text-right">
                         <div className="inline-flex items-center justify-end gap-0.5">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            disabled={runDisabled}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              if (isThisRowRunning) {
+                                void handleStop()
+                              } else {
+                                void handleStart(item.name)
+                              }
+                            }}
+                            className={cn(
+                              "h-7 gap-1 px-1.5 has-[>svg]:px-1.5 text-xs",
+                              isThisRowRunning
+                                ? "bg-rose-50 text-rose-600 hover:bg-rose-100 hover:text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
+                                : "text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 disabled:text-slate-300 dark:text-emerald-400 dark:hover:bg-emerald-500/15 dark:disabled:text-slate-600",
+                            )}
+                          >
+                            {isThisRowRunning ? (
+                              <>
+                                <Square className="size-3" />
+                                {isStopping ? "结束中" : "停止"}
+                              </>
+                            ) : (
+                              <>
+                                <Play className="size-3.5" />
+                                运行
+                              </>
+                            )}
+                          </Button>
                           {mode !== "music" ? (
                             <Button
                               type="button"
                               variant="ghost"
-                              size="sm"
+                              size="xs"
                               disabled={openingEditor}
                               onClick={(event) => {
                                 event.stopPropagation()
@@ -911,7 +930,7 @@ export function ScriptSelectPage({
                                   void handleOpenMacroEditor(item.name)
                                 }
                               }}
-                              className="h-7 gap-1 px-1.5 text-xs text-slate-600 hover:bg-pink-50 hover:text-pink-600 dark:text-slate-300 dark:hover:bg-pink-500/15 dark:hover:text-pink-300"
+                              className="h-7 gap-1 px-1.5 has-[>svg]:px-1.5 text-xs text-slate-600 hover:bg-pink-50 hover:text-pink-600 dark:text-slate-300 dark:hover:bg-pink-500/15 dark:hover:text-pink-300"
                             >
                               <Edit3 className="size-3.5" />
                               编辑
@@ -920,7 +939,7 @@ export function ScriptSelectPage({
                           <Button
                             type="button"
                             variant="ghost"
-                            size="sm"
+                            size="xs"
                             disabled={!canShare}
                             title={
                               canShare
@@ -931,7 +950,7 @@ export function ScriptSelectPage({
                               event.stopPropagation()
                               handleOpenShare(item)
                             }}
-                            className="h-7 gap-1 px-1.5 text-xs text-sky-600 hover:bg-sky-50 hover:text-sky-700 disabled:text-slate-300 dark:text-sky-400 dark:hover:bg-sky-500/15 dark:disabled:text-slate-600"
+                            className="h-7 gap-1 px-1.5 has-[>svg]:px-1.5 text-xs text-sky-600 hover:bg-sky-50 hover:text-sky-700 disabled:text-slate-300 dark:text-sky-400 dark:hover:bg-sky-500/15 dark:disabled:text-slate-600"
                           >
                             <Share2 className="size-3.5" />
                             分享
@@ -939,12 +958,12 @@ export function ScriptSelectPage({
                           <Button
                             type="button"
                             variant="ghost"
-                            size="sm"
+                            size="xs"
                             onClick={(event) => {
                               event.stopPropagation()
                               handleDelete(item.name)
                             }}
-                            className="h-7 gap-1 px-1.5 text-xs text-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15"
+                            className="h-7 gap-1 px-1.5 has-[>svg]:px-1.5 text-xs text-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15"
                           >
                             <Trash2 className="size-3.5" />
                             删除
