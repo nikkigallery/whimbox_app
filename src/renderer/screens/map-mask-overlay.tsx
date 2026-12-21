@@ -354,10 +354,14 @@ export function MapMaskOverlayScreen() {
   const overlayHint = visibleResult?.state.enabled
     ? !resolutionSupported
       ? UNSUPPORTED_RESOLUTION_HINT
-      : isBigmapDisplay
+      : isBigmapDisplay || isMinimapDisplay
         ? visibleResult.state.overlay_hint
         : ''
     : ''
+  const isErrorOverlayHint =
+    overlayHint.includes('失败') ||
+    overlayHint.includes('过期') ||
+    overlayHint.includes('重新登录')
   const minimapHint =
     visibleResult?.state.enabled &&
     resolutionSupported &&
@@ -548,7 +552,13 @@ export function MapMaskOverlayScreen() {
         points={renderedPoints}
       />
       {overlayHint ? (
-        <div className="absolute left-1/2 top-8 -translate-x-1/2 rounded-full border border-white/20 bg-slate-950/80 px-4 py-2 text-sm font-medium text-white shadow-lg backdrop-blur-md">
+        <div
+          className={
+            isErrorOverlayHint
+              ? 'absolute left-1/2 top-8 -translate-x-1/2 rounded-full border border-amber-400/50 bg-slate-950/90 px-4 py-2 text-sm font-medium text-amber-200 shadow-lg backdrop-blur-md'
+              : 'absolute left-1/2 top-8 -translate-x-1/2 rounded-full border border-white/20 bg-slate-950/80 px-4 py-2 text-sm font-medium text-white shadow-lg backdrop-blur-md'
+          }
+        >
           {overlayHint}
         </div>
       ) : null}

@@ -19,6 +19,8 @@ import { waitForRpcConnected, sendRpcRequest } from './rpc-bridge'
 import { syncJournalAccount, isJournalAuthFailure, isJournalUnavailable, SYNC_INTERVAL_MS, KEEPALIVE_RETRY_MS } from './journal-sync-policy'
 
 const STORAGE_POLL_INTERVAL_MS = 400
+const MAP_MASK_KEEPALIVE_POLL_MS = 5000
+const MAP_MASK_KEEPALIVE_COOLDOWN_MS = 45_000
 
 type PearPalRegion = 'cn' | 'oversea'
 
@@ -302,6 +304,9 @@ const memory = new Map<string, VerifiedSession>()
 const retryAfter = new Map<string, number>()
 const problems: Record<string,string> = {}
 let interval: ReturnType<typeof setInterval> | undefined
+let mapMaskKeepAliveInterval: ReturnType<typeof setInterval> | undefined
+let mapMaskKeepAliveInFlight = false
+let mapMaskKeepAliveCooldownUntil = 0
 let active = false
 let sweeping = false
 const jobs = new Map<string,Promise<void>>()
@@ -356,8 +361,8 @@ async function keepAlive(uid: string, partition: string) {
   const deadline = setTimeout(()=>{ if (!win.isDestroyed()) win.destroy() }, 35_000)
   try {
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
-    await win.loadURL(config.url).catch(() => { throw new Error('暂时无法连接美鸭梨，下次将自动重试') })
-    // Give the official map time to refresh its own Local Storage after load.
+    await win.loadURL('https://' + config.host + '/home').catch(() => { throw new Error('暂时无法连接美鸭梨，下次将自动重试') })
+    // Give the official home page time to refresh its own Local Storage after load.
     await new Promise(resolve=>setTimeout(resolve,6000))
     const until = Date.now() + 18_000
     let last: string | undefined
@@ -399,6 +404,71 @@ async function backgroundSync(uid: string, partition: string, changed: () => voi
   })
   delete problems[uid]
 }
+async function keepAliveMapMask(region: PearPalRegion) {
+  const config = LOGIN_CONFIGS[region]
+  const win = new BrowserWindow({
+    show: false,
+    skipTaskbar: true,
+    webPreferences: {
+      ...loginWebPreferences(config.partition),
+      backgroundThrottling: false,
+    },
+  })
+  hidden.add(win)
+  const deadline = setTimeout(() => {
+    if (!win.isDestroyed()) win.destroy()
+  }, 30_000)
+  log.info(`[pearpal-login] starting silent keep-alive for map-mask (${region})`)
+  try {
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    await win.loadURL(config.url)
+    await new Promise(resolve => setTimeout(resolve, 5000))
+    const until = Date.now() + 15_000
+    let lastPair: string | undefined
+    while (Date.now() < until) {
+      if (!active || win.isDestroyed()) return
+      if (isLoginPage(win.webContents, config.host)) {
+        const value = (await win.webContents.executeJavaScript(
+          readLoginStorageScript(config.host),
+          true
+        )) as Partial<PearPalLoginStorage> | null
+        const pair =
+          value?.momoToken && value?.momoNid
+            ? JSON.stringify([value.momoToken, value.momoNid])
+            : ''
+        if (value?.momoToken && value?.momoNid && pair && pair !== lastPair) {
+          lastPair = pair
+          await sendRpcRequest('map_mask.submit_pearpal_login', {
+            region,
+            momo_token: value.momoToken,
+            momo_nid: value.momoNid,
+            silent: true,
+          })
+          await new Promise(resolve => setTimeout(resolve, 1500))
+          const status = (await sendRpcRequest('map_mask.get_user_status')) as {
+            needs_keepalive?: boolean
+            auth_state?: string
+          } | null
+          if (!status?.needs_keepalive && status?.auth_state === 'authenticated') {
+            log.info(`[pearpal-login] map-mask keep-alive succeeded (${region})`)
+            return
+          }
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 800))
+    }
+    log.warn(`[pearpal-login] map-mask keep-alive timed out (${region})`)
+  } catch (error) {
+    log.warn(
+      `[pearpal-login] map-mask keep-alive failed (${region}): ${error instanceof Error ? error.message : String(error)}`
+    )
+  } finally {
+    clearTimeout(deadline)
+    hidden.delete(win)
+    if (!win.isDestroyed()) win.destroy()
+  }
+}
+
 export function registerPearPalLoginIpc(parent: BrowserWindow) {
   active = true
   const changed = () => { if (!parent.isDestroyed()) parent.webContents.send('journal:changed') }
@@ -416,6 +486,34 @@ export function registerPearPalLoginIpc(parent: BrowserWindow) {
   }
   void sweep()
   interval=setInterval(()=>void sweep(),SYNC_INTERVAL_MS)
+  const pollMapMaskKeepAlive = async () => {
+    if (
+      !active ||
+      mapMaskKeepAliveInFlight ||
+      loginPromise ||
+      Date.now() < mapMaskKeepAliveCooldownUntil
+    ) {
+      return
+    }
+    try {
+      const status = (await sendRpcRequest('map_mask.get_user_status')) as {
+        needs_keepalive?: boolean
+        region?: string
+      } | null
+      if (!status?.needs_keepalive) return
+      mapMaskKeepAliveInFlight = true
+      mapMaskKeepAliveCooldownUntil = Date.now() + MAP_MASK_KEEPALIVE_COOLDOWN_MS
+      await keepAliveMapMask(parseRegion(status.region || 'cn'))
+    } catch {
+      // Ignore while RPC is not connected yet.
+    } finally {
+      mapMaskKeepAliveInFlight = false
+    }
+  }
+  mapMaskKeepAliveInterval = setInterval(
+    () => void pollMapMaskKeepAlive(),
+    MAP_MASK_KEEPALIVE_POLL_MS
+  )
   ipcMain.handle('journal:accounts',()=>({uids:Object.keys(profiles.get('accounts')),problems}))
   ipcMain.handle('journal:logout',async (_,uid:string)=>{
     if (!/^(?:oversea:)?\d{6,12}$/.test(uid)) throw new Error('无效的角色编号')
@@ -534,6 +632,10 @@ export function registerPearPalLoginIpc(parent: BrowserWindow) {
 
 export function unregisterPearPalLoginIpc() {
   active=false; clearInterval(interval)
+  if (mapMaskKeepAliveInterval) {
+    clearInterval(mapMaskKeepAliveInterval)
+    mapMaskKeepAliveInterval = undefined
+  }
   for (const win of hidden) if (!win.isDestroyed()) win.destroy()
   ipcMain.removeHandler("journal:accounts"); ipcMain.removeHandler("journal:logout")
   ipcMain.removeHandler("journal:refresh"); ipcMain.removeHandler("journal:login")

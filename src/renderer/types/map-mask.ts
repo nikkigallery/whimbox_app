@@ -179,6 +179,8 @@ export type MapMaskUserStatus = {
   refreshing: boolean
   refresh_error: string
   refresh_failure_count: number
+  auth_failure_count?: number
+  needs_keepalive?: boolean
   refresh_reason: string
   last_refresh_at: string
   last_refresh_reason: string
