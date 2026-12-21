@@ -52,7 +52,7 @@ import { ScriptSubscribePage } from '../pages/script-subscribe-page'
 import { ToolboxPage } from '../pages/toolbox-page'
 import { PhotoAlbumPage } from '../pages/photo-album-page'
 import { IpcRpcClient } from 'renderer/lib/ipc-rpc'
-import { taskFailureNotice } from 'renderer/lib/task-failure-notice'
+import { taskCompletionNotice, taskFailureNotice } from 'renderer/lib/task-failure-notice'
 import { apiClient } from 'renderer/lib/api-client'
 import { useUnifiedUpdate } from 'renderer/hooks/use-unified-update'
 import { toast } from 'sonner'
@@ -294,6 +294,21 @@ export function MainScreen() {
       toast.error(payload.message || 'RPC 连接异常')
     })
     const offTaskFailure = rpcClient.on('notification', event => {
+      const completeNotice = taskCompletionNotice(event)
+      if (completeNotice) {
+        toast.success(completeNotice.title, {
+          id: completeNotice.id,
+          description: (
+            <p className="mt-1 max-h-48 select-text overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-popover-foreground">
+              {completeNotice.description}
+            </p>
+          ),
+          position: 'bottom-right',
+          duration: 10000,
+          closeButton: true,
+        })
+        return
+      }
       const notice = taskFailureNotice(event)
       if (!notice) return
       toast.error(notice.title, {

@@ -24,7 +24,9 @@ import {
   CheckCircle2,
   Flower2,
   Globe2,
+  MapPin,
   RefreshCw,
+  Square,
   XCircle,
   Zap,
 } from 'lucide-react'
@@ -72,6 +74,14 @@ function displayWishes(role?: Role) {
   return local(role.asOf * 1000) < reset && now >= reset ? 0 : role.wishes
 }
 
+type PathRunRecord = {
+  id: number
+  path_name: string
+  status: 'success' | 'failed' | 'stopped' | string
+  message: string
+  finished_at: string
+}
+
 type Model = {
   roles: Role[]
   day: string
@@ -79,6 +89,7 @@ type Model = {
   failed?: Record<string, string[]>
   failed_reasons?: Record<string, Record<string, string>>
   step_order?: Record<string, string[]>
+  path_runs?: PathRunRecord[]
   busy: boolean
 }
 type Props = {
@@ -92,6 +103,7 @@ const selectionKey = 'dashboard.viewed-account'
 
 export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
   const [data, setData] = useState<Model | null>(null)
+  const [recordTab, setRecordTab] = useState<'one_dragon' | 'path'>('one_dragon')
   const [selected, select] = useState(
     () => localStorage.getItem(selectionKey) || ''
   )
@@ -433,31 +445,155 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
           ))}
         </div>
         <section className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
-              <CalendarCheck size={18} className="text-pink-500" />
-              <span>今日一条龙记录</span>
-              {data?.day ? (
-                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                  {data.day}
-                </span>
-              ) : null}
-            </h3>
-            {allStepRecords.length > 0 ? (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                  已完成 {tasks.length}
-                </span>
-                {failed.length > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 font-medium text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
-                    未完成 {failed.length}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+          {(() => {
+            const pathRuns = data?.path_runs ?? []
+            const pathSuccessCount = pathRuns.filter(r => r.status === 'success').length
+            const pathFailedCount = pathRuns.filter(r => r.status === 'failed').length
+            const pathStoppedCount = pathRuns.filter(r => r.status === 'stopped').length
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setRecordTab('one_dragon')}
+                        className={
+                          recordTab === 'one_dragon'
+                            ? 'inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                            : 'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        }
+                      >
+                        <CalendarCheck size={16} className="text-pink-500" />
+                        <span>今日一条龙记录</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecordTab('path')}
+                        className={
+                          recordTab === 'path'
+                            ? 'inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                            : 'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        }
+                      >
+                        <MapPin size={16} className="text-pink-500" />
+                        <span>今日跑图记录</span>
+                        {pathRuns.length > 0 ? (
+                          <span className="rounded-full bg-pink-100 px-1.5 py-0 text-[11px] font-medium text-pink-700 dark:bg-pink-500/20 dark:text-pink-300">
+                            {pathRuns.length}
+                          </span>
+                        ) : null}
+                      </button>
+                    </div>
+                    {data?.day ? (
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                        {data.day}
+                      </span>
+                    ) : null}
+                  </div>
+                  {recordTab === 'one_dragon' && allStepRecords.length > 0 ? (
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                        已完成 {tasks.length}
+                      </span>
+                      {failed.length > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 font-medium text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                          未完成 {failed.length}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {recordTab === 'path' && pathRuns.length > 0 ? (
+                    <div className="flex items-center gap-2 text-xs">
+                      {pathSuccessCount > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                          已完成 {pathSuccessCount}
+                        </span>
+                      ) : null}
+                      {pathFailedCount > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 font-medium text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                          失败 {pathFailedCount}
+                        </span>
+                      ) : null}
+                      {pathStoppedCount > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          已停止 {pathStoppedCount}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
 
-          {allStepRecords.length > 0 ? (
+                {recordTab === 'path' ? (
+                  pathRuns.length > 0 ? (
+                    <div className="mt-3.5 flex flex-col gap-2.5">
+                      {pathRuns.map(runItem => {
+                        const isSuccess = runItem.status === 'success'
+                        const isStopped = runItem.status === 'stopped'
+                        return (
+                          <div
+                            key={runItem.id}
+                            className={
+                              isSuccess
+                                ? 'flex items-start justify-between gap-2.5 rounded-xl border border-emerald-200/70 bg-emerald-50/40 px-3.5 py-2.5 dark:border-emerald-800/50 dark:bg-emerald-500/10'
+                                : isStopped
+                                  ? 'flex items-start justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2.5 dark:border-slate-700/70 dark:bg-slate-800/40'
+                                  : 'flex items-start justify-between gap-2.5 rounded-xl border border-rose-200/80 bg-rose-50/50 px-3.5 py-2.5 dark:border-rose-800/60 dark:bg-rose-500/10'
+                            }
+                          >
+                            <div className="flex min-w-0 items-start gap-2.5">
+                              {isSuccess ? (
+                                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                              ) : isStopped ? (
+                                <Square className="mt-0.5 size-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                              ) : (
+                                <XCircle className="mt-0.5 size-4 shrink-0 text-rose-500 dark:text-rose-400" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="break-words text-sm font-medium text-slate-800 dark:text-slate-100">
+                                    {runItem.path_name}
+                                  </p>
+                                  <span className="text-xs text-slate-400 dark:text-slate-500">
+                                    {runItem.finished_at}
+                                  </span>
+                                </div>
+                                {runItem.message ? (
+                                  <p
+                                    className={
+                                      isSuccess
+                                        ? 'mt-1 break-words text-xs leading-relaxed text-slate-600 dark:text-slate-300'
+                                        : isStopped
+                                          ? 'mt-1 break-words text-xs leading-relaxed text-slate-500 dark:text-slate-400'
+                                          : 'mt-1 break-words text-xs leading-relaxed text-rose-600 dark:text-rose-300'
+                                    }
+                                  >
+                                    {runItem.message}
+                                  </p>
+                                ) : null}
+                              </div>
+                            </div>
+                            <span
+                              className={
+                                isSuccess
+                                  ? 'shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                  : isStopped
+                                    ? 'shrink-0 rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                                    : 'shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                              }
+                            >
+                              {isSuccess ? '已完成' : isStopped ? '已停止' : '失败'}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className="mt-3 text-sm text-slate-500">
+                      今天还没有跑图记录。
+                    </p>
+                  )
+                ) : allStepRecords.length > 0 ? (
             <div className="mt-3.5 flex flex-col gap-3.5">
               {generalRecords.length > 0 ? (
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -578,6 +714,9 @@ export function HomePage({ rpcClient, rpcState, sessionId }: Props) {
               今天还没有该账号的执行记录。
             </p>
           )}
+              </>
+            )
+          })()}
         </section>
       </section>
       <section className={panel}>
