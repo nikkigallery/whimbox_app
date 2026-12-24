@@ -137,7 +137,7 @@ function getGamePlayPhotosDir(gameDir: string): string {
 }
 
 function getScreenShotDir(gameDir: string): string {
-  return path.join(gameDir, 'X6Game', 'Saved', 'ScreenShot')
+  return path.join(gameDir, 'X6Game', 'ScreenShot')
 }
 
 function getHighQualityDir(gameDir: string, uid: string): string {
