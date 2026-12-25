@@ -1,10 +1,11 @@
-import { MapPinned, Trophy, Tv } from 'lucide-react'
+import { Gift, MapPinned, Trophy, Tv } from 'lucide-react'
 import { useState } from 'react'
 
 import type { IpcRpcClient } from 'renderer/lib/ipc-rpc'
 import { cn } from 'renderer/lib/utils'
 import { MapMaskPage } from './map-mask-page'
 import { MiraCrownPage } from './mira-crown-page'
+import { RedeemCodesPage } from './redeem-codes-page'
 import { VideoOverlayPage } from './video-overlay-page'
 
 const tools = [
@@ -22,6 +23,11 @@ const tools = [
     id: 'mira-crown',
     name: '巅峰赛',
     icon: Trophy,
+  },
+  {
+    id: 'redeem-codes',
+    name: '兑换码',
+    icon: Gift,
   },
 ] as const
 
@@ -44,6 +50,15 @@ export function ToolboxPage({
     if (activeTool === 'mira-crown') {
       return (
         <MiraCrownPage
+          rpcClient={rpcClient}
+          sessionId={sessionId}
+          rpcState={rpcState}
+        />
+      )
+    }
+    if (activeTool === 'redeem-codes') {
+      return (
+        <RedeemCodesPage
           rpcClient={rpcClient}
           sessionId={sessionId}
           rpcState={rpcState}
