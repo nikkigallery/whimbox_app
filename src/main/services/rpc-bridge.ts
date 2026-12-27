@@ -3,11 +3,13 @@ import { BrowserWindow, app, ipcMain } from 'electron'
 import log from 'electron-log/main.js'
 
 import { RpcClient } from './rpc-client'
+import { OneDragonLauncher } from './one-dragon-launcher'
 import { backendManager } from './backend-manager'
 import { forceShowOverlay, setOverlayIgnoreMouseEvents, showOverlayOnToolStart } from '../windows/overlay'
 
 let initialized = false
 const rpcClient = new RpcClient()
+const oneDragonLauncher = new OneDragonLauncher(rpcClient)
 let currentSessionId: string | null = null
 let mainWindowForTaskStart: BrowserWindow | null = null
 let appQuitRequested = false
@@ -47,6 +49,17 @@ const broadcast = (channel: string, payload: unknown) => {
 
 export function setRpcMainWindow(window: BrowserWindow | null) {
   mainWindowForTaskStart = window
+}
+
+function reportLaunchError(error: unknown) {
+  log.error('[one-dragon] 启动一条龙失败', error)
+  broadcast('rpc:error', { message: '启动一条龙失败，请检查后端连接和日志' })
+}
+
+export function handleLaunchArguments(argv: string[]) {
+  void oneDragonLauncher
+    .onLaunch(argv.slice(1), currentSessionId)
+    .catch(reportLaunchError)
 }
 
 export function registerRpcBridge() {
@@ -128,6 +141,7 @@ export function registerRpcBridge() {
   ipcMain.handle('rpc:set-session-id', (_event, id: string | null) => {
     currentSessionId = id
     broadcast('rpc:session-id', id)
+    if (id) void oneDragonLauncher.onSessionReady(id).catch(reportLaunchError)
   })
   ipcMain.on(
     'rpc:request',

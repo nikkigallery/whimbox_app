@@ -17,7 +17,13 @@ import { backendManager } from './services/backend-manager'
 import { ensurePythonEnvironment, registerLauncherIpc } from './services/launcher-ipc'
 import { registerAppUpdater, unregisterAppUpdater } from './services/updater'
 import { pythonManager } from './services/python-manager'
-import { registerRpcBridge, setRpcMainWindow, stopRpcBridge, waitForRpcConnected } from './services/rpc-bridge'
+import {
+  handleLaunchArguments,
+  registerRpcBridge,
+  setRpcMainWindow,
+  stopRpcBridge,
+  waitForRpcConnected,
+} from './services/rpc-bridge'
 import { createTray, destroyTray } from './services/tray'
 import { registerConversationBridge } from './services/conversation-bridge'
 import { registerPearPalLoginIpc, unregisterPearPalLoginIpc } from './services/pearpal-login'
@@ -44,7 +50,8 @@ if (process.platform === 'win32' && compatibilityModeEnabled) {
 
 let primaryWindow: BrowserWindow | null = null
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv) => {
+  handleLaunchArguments(argv)
   const targetWindow =
     (primaryWindow && !primaryWindow.isDestroyed() ? primaryWindow : BrowserWindow.getAllWindows()[0]) ??
     null
@@ -131,6 +138,8 @@ async function setAutoStartEnabled(enabled: boolean) {
 }
 
 makeAppWithSingleInstanceLock(async () => {
+  handleLaunchArguments(process.argv)
+
   ipcMain.handle('window:minimize', () => {
     BrowserWindow.getFocusedWindow()?.minimize()
   })
